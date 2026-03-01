@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vision AI Assistant</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        :root {
+            --bg-gradient: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            --panel-bg: rgba(30, 41, 59, 0.7);
+            --panel-border: 1px solid rgba(255, 255, 255, 0.1);
+            --primary: #6366f1; /* Indigo 500 */
+            --primary-hover: #4f46e5;
+            --accent: #10b981; /* Emerald 500 */
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --font-ui: 'Inter', sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+            --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+            --radius: 16px;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            font-family: var(--font-ui);
+            background: var(--bg-gradient);
+            color: var(--text-main);
+            margin: 0;
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* --- Header --- */
+        header {
+            height: 60px;
+            padding: 0 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: var(--panel-border);
+            background: rgba(15, 23, 42, 0.8);
+            backdrop-filter: blur(10px);
+            z-index: 10;
+        }
+
+        .brand {
+            font-weight: 600;
+            font-size: 1.1rem;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .brand i { color: var(--primary); }
+
+        /* --- Layout --- */
+        .main-container {
+            display: flex;
+            flex: 1;
+            height: calc(100vh - 60px);
+            overflow: hidden;
+        }
+
+        .left-panel {
+            width: 450px;
+            padding: 24px;
+            border-right: var(--panel-border);
+            background: rgba(15, 23, 42, 0.4);
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            overflow-y: auto;
+        }
+
+        .right-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+            background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.1), transparent 40%);
+        }
+
+        /* --- Camera/Viewfinder --- */
+        .viewfinder-wrapper {
+            width: 100%;
+            aspect-ratio: 4/3;
+            background: #000;
+            border-radius: var(--radius);
+            overflow: hidden;
+            position: relative;
+            box-shadow: var(--shadow-lg);
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+
+        video, img#preview {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        /* Scanning Animation Overlay */
+        .scan-line {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 2px;
+            background: var(--primary);
+            box-shadow: 0 0 10px var(--primary);
+            animation: scan 3s linear infinite;
+            opacity: 0.7;
+            display: none; /* Active only when camera is on */
+        }
+
+        .active-cam .scan-line { display: block; }
+
+        @keyframes scan {
+            0% { top: 0%; opacity: 0; }
+            10% { opacity: 1; }
+            90% { opacity: 1; }
+            100% { top: 100%; opacity: 0; }
+        }
+
+        /* --- Controls --- */
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .btn-row {
+            display: flex;
+            gap: 10px;
+        }
+
+        button, .file-btn {
+            padding: 12px 16px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 500;
+            font-size: 0.9rem;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            font-family: var(--font-ui);
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.3);
+        }
+        .btn-primary:hover:not(:disabled) { background: var(--primary-hover); transform: translateY(-1px); }
+        .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; filter: grayscale(1); }
+
+        .btn-secondary {
+            background: rgba(255,255,255,0.05);
+            color: var(--text-main);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .btn-secondary:hover { background: rgba(255,255,255,0.1); }
+
+        input[type="file"] { display: none; }
+
+        .select-wrapper {
+            position: relative;
+        }
+        select {
+            width: 100%;
+            padding: 12px;
+            background: rgba(0,0,0,0.3);
+            border: 1px solid rgba(255,255,255,0.1);
+            color: white;
+            border-radius: 8px;
+            appearance: none;
+            cursor: pointer;
+            font-family: var(--font-ui);
+        }
+        .select-wrapper::after {
+            content: '\f107';
+            font-family: "Font Awesome 6 Free";
+            font-weight: 900;
+            position: absolute;
+            right: 15px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            pointer-events: none;
+        }
+
+        /* --- Chat Area --- */
+        .chat-history {
+            flex: 1;
+            padding: 30px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 24px;
+            scroll-behavior: smooth;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+
+        .message {
+            display: flex;
+            gap: 16px;
+            max-width: 800px;
+            animation: fadeIn 0.3s ease forwards;
+        }
+        .message.user { align-self: flex-end; flex-direction: row-reverse; }
+        .message.assistant { align-self: flex-start; }
+
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.9rem;
+            flex-shrink: 0;
+        }
+        .assistant .avatar { background: var(--primary); color: white; box-shadow: 0 0 10px rgba(99, 102, 241, 0.4); }
+        .user .avatar { background: var(--text-muted); color: #1e293b; }
+
+        .bubble {
+            background: rgba(255, 255, 255, 0.05);
+            padding: 16px 20px;
+            border-radius: 12px;
+            line-height: 1.6;
+            font-size: 0.95rem;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        .user .bubble { background: #3730a3; border-color: #4338ca; color: white; border-bottom-right-radius: 2px; }
+        .assistant .bubble { background: rgba(30, 41, 59, 0.8); border-bottom-left-radius: 2px; }
+
+        /* Typing Indicator */
+        .typing-indicator {
+            display: inline-flex;
+            gap: 4px;
+            padding: 10px 14px;
+            background: rgba(30, 41, 59, 0.8);
+            border-radius: 12px;
+            width: fit-content;
+        }
+        .dot {
+            width: 6px;
+            height: 6px;
+            background: var(--text-muted);
+            border-radius: 50%;
+            animation: bounce 1.4s infinite ease-in-out both;
+        }
+        .dot:nth-child(1) { animation-delay: -0.32s; }
+        .dot:nth-child(2) { animation-delay: -0.16s; }
+        @keyframes bounce { 0%, 80%, 100% { transform: scale(0); } 40% { transform: scale(1); } }
+
+        /* --- Input Area --- */
+        .input-container {
+            padding: 24px;
+            background: rgba(15, 23, 42, 0.6);
+            backdrop-filter: blur(10px);
+            border-top: var(--panel-border);
+            display: flex;
+            justify-content: center;
+        }
+
+        .input-wrapper {
+            width: 100%;
+            max-width: 800px;
+            position: relative;
+            display: flex;
+            gap: 12px;
+        }
+
+        textarea {
+            width: 100%;
+            background: rgba(0,0,0,0.3);
+            border: 1px solid rgba(255,255,255,0.1);
+            color: white;
+            border-radius: 12px;
+            padding: 14px 16px;
+            resize: none;
+            font-family: var(--font-ui);
+            font-size: 1rem;
+            outline: none;
+            transition: border-color 0.2s;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.3);
+        }
+        textarea:focus { border-color: var(--primary); }
+
+        .send-btn {
+            background: var(--primary);
+            color: white;
+            border: none;
+            width: 50px;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.2rem;
+        }
+        .send-btn:hover { background: var(--primary-hover); }
+
+        /* --- Toast Notification --- */
+        #toast-container {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 100;
+        }
+        .toast {
+            background: rgba(0,0,0,0.9);
+            color: white;
+            padding: 10px 20px;
+            border-radius: 30px;
+            margin-top: 10px;
+            font-size: 0.9rem;
+            border: 1px solid rgba(255,255,255,0.1);
+            animation: slideUp 0.3s ease;
+        }
+        @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+
+        /* Mobile Responsive */
+        @media (max-width: 768px) {
+            .main-container { flex-direction: column; height: auto; overflow: auto; }
+            .left-panel { width: 100%; height: auto; border-right: none; border-bottom: var(--panel-border); }
+            .right-panel { height: 600px; }
+            .chat-history { padding: 15px; }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <div class="brand">
+        <i class="fa-solid fa-eye"></i> VisionAI <span style="font-weight:300; opacity:0.6; font-size:0.9em;">Pro</span>
+    </div>
+    <div style="font-size: 0.85rem; color: var(--text-muted);">
+        <i class="fa-solid fa-circle" style="color: #10b981; font-size: 8px; margin-right:5px;"></i> System Online
+    </div>
+</header>
+
+<div class="main-container">
+    <div class="left-panel">
+        <div>
+            <h3 style="margin: 0 0 15px 0; font-weight: 500;">Scene Input</h3>
+            <div class="viewfinder-wrapper" id="viewfinder">
+                <div class="scan-line"></div>
+                <video id="webcam" autoplay playsinline></video>
+                <img id="preview" style="display:none;" alt="Captured Scene">
+            </div>
+        </div>
+
+        <div class="control-group">
+            <div class="btn-row">
+                <button id="btn-camera" class="btn-secondary" onclick="startCamera()" style="flex:1;">
+                    <i class="fa-solid fa-video"></i> Live
+                </button>
+                <button id="btn-capture" class="btn-primary" onclick="captureImage()" disabled style="flex:1;">
+                    <i class="fa-solid fa-camera"></i> Capture
+                </button>
+            </div>
+
+            <label for="file-input" class="file-btn btn-secondary" style="width:100%;">
+                <i class="fa-solid fa-upload"></i> Upload Image
+            </label>
+            <input type="file" id="file-input" accept="image/*" onchange="handleFileUpload(this)">
+        </div>
+
+        <div style="margin-top: auto;">
+            <label style="font-size:0.8rem; color:var(--text-muted); display:block; margin-bottom:8px; text-transform: uppercase; letter-spacing: 1px;">AI Model</label>
+            <div class="select-wrapper">
+                <select id="model-select">
+                    <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
+                    <option value="gemini-2.5-pro" selected>Gemini 2.5 Pro</option>
+
+                    <option value="gemini-3.0-flash">Gemini 3.0 Flash</option>
+                    <option value="gemini-3.0-pro">Gemini 3.0 Pro</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <div class="right-panel">
+        <div class="chat-history" id="chat-history">
+            <div class="message assistant">
+                <div class="avatar"><i class="fa-solid fa-robot"></i></div>
+                <div class="bubble">
+                    <strong>System Ready.</strong><br>
+                    Please capture an image or upload a file to begin the analysis.
+                </div>
+            </div>
+        </div>
+
+        <div class="input-container">
+            <div class="input-wrapper">
+                <textarea id="user-input" rows="1" placeholder="Ask about the scene..."></textarea>
+                <button class="send-btn" onclick="sendMessage()">
+                    <i class="fa-solid fa-paper-plane"></i>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="toast-container"></div>
+
+<script>
+    let stream = null;
+    let currentImageFilename = null;
+    let chatHistory = [];
+
+    const video = document.getElementById('webcam');
+    const preview = document.getElementById('preview');
+    const captureBtn = document.getElementById('btn-capture');
+    const viewfinder = document.getElementById('viewfinder');
+
+    // --- UI Utilities ---
+    function showToast(message, type = 'info') {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        toast.className = 'toast';
+        toast.innerHTML = type === 'error' ? `<i class="fa-solid fa-triangle-exclamation" style="color:#ef4444; margin-right:8px;"></i> ${message}` : message;
+        container.appendChild(toast);
+        setTimeout(() => toast.remove(), 3000);
+    }
+
+    function scrollToBottom() {
+        const chat = document.getElementById('chat-history');
+        chat.scrollTop = chat.scrollHeight;
+    }
+
+    // --- Camera & Image Logic ---
+    async function startCamera() {
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: true });
+            video.srcObject = stream;
+            video.style.display = 'block';
+            preview.style.display = 'none';
+            captureBtn.disabled = false;
+            viewfinder.classList.add('active-cam');
+            showToast("Camera initialized");
+        } catch (err) {
+            console.error(err);
+            showToast("Could not access camera", 'error');
+        }
+    }
+
+    function captureImage() {
+        if (!stream) return;
+
+        // Visual flash effect
+        viewfinder.style.backgroundColor = 'white';
+        setTimeout(() => viewfinder.style.backgroundColor = 'black', 100);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(video, 0, 0);
+
+        const dataURL = canvas.toDataURL('image/png');
+
+        preview.src = dataURL;
+        video.style.display = 'none';
+        preview.style.display = 'block';
+        viewfinder.classList.remove('active-cam'); // Stop scanning animation
+
+        uploadImageToBackend(dataURL);
+    }
+
+    function handleFileUpload(input) {
+        if (input.files && input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                preview.src = e.target.result;
+                video.style.display = 'none';
+                preview.style.display = 'block';
+                viewfinder.classList.remove('active-cam');
+                uploadImageToBackend(e.target.result);
+            }
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
+    async function uploadImageToBackend(base64Image) {
+        showToast("Processing image...", 'info');
+        try {
+            const response = await fetch('/api/upload', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ image: base64Image })
+            });
+            const data = await response.json();
+
+            if (response.ok) {
+                currentImageFilename = data.filename;
+                showToast("Image analyzed. Ready for questions.");
+            } else {
+                showToast("Upload failed: " + data.detail, 'error');
+            }
+        } catch (e) {
+            showToast("Network connection error", 'error');
+        }
+    }
+
+    // --- Chat Logic ---
+    async function sendMessage() {
+        const input = document.getElementById('user-input');
+        const message = input.value.trim();
+        if (!message) return;
+
+        if (!currentImageFilename) {
+            appendMessage('assistant', 'Please capture or upload an image first.');
+            return;
+        }
+
+        appendMessage('user', message);
+        input.value = '';
+        input.style.height = 'auto'; // Reset height
+
+        // Add Loading Indicator
+        const loadingId = appendLoading();
+
+        try {
+            const payload = {
+                message: message,
+                history: chatHistory,
+                image_filename: currentImageFilename,
+                model: document.getElementById('model-select').value
+            };
+
+            const response = await fetch('/api/chat', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await response.json();
+
+            removeMessage(loadingId);
+            appendMessage('assistant', data.answer);
+
+            chatHistory.push({ role: 'user', content: message });
+            chatHistory.push({ role: 'assistant', content: data.answer });
+
+        } catch (e) {
+            removeMessage(loadingId);
+            appendMessage('assistant', 'Error connecting to server.');
+            showToast("Server connection failed", 'error');
+        }
+    }
+
+    function appendMessage(role, text) {
+        const historyDiv = document.getElementById('chat-history');
+        const wrapper = document.createElement('div');
+        wrapper.className = `message ${role}`;
+
+        const avatarIcon = role === 'assistant' ? '<i class="fa-solid fa-robot"></i>' : '<i class="fa-solid fa-user"></i>';
+
+        wrapper.innerHTML = `
+            <div class="avatar">${avatarIcon}</div>
+            <div class="bubble">${text}</div>
+        `;
+
+        historyDiv.appendChild(wrapper);
+        scrollToBottom();
+    }
+
+    function appendLoading() {
+        const historyDiv = document.getElementById('chat-history');
+        const wrapper = document.createElement('div');
+        wrapper.className = `message assistant`;
+        wrapper.id = 'loading-' + Date.now();
+
+        wrapper.innerHTML = `
+            <div class="avatar"><i class="fa-solid fa-robot"></i></div>
+            <div class="bubble">
+                <div class="typing-indicator">
+                    <div class="dot"></div>
+                    <div class="dot"></div>
+                    <div class="dot"></div>
+                </div>
+            </div>
+        `;
+        historyDiv.appendChild(wrapper);
+        scrollToBottom();
+        return wrapper.id;
+    }
+
+    function removeMessage(id) {
+        const el = document.getElementById(id);
+        if (el) el.remove();
+    }
+
+    // Textarea Auto-resize
+    const tx = document.getElementById('user-input');
+    tx.setAttribute("style", "height:" + (tx.scrollHeight) + "px;overflow-y:hidden;");
+    tx.addEventListener("input", OnInput, false);
+
+    function OnInput() {
+        this.style.height = 0;
+        this.style.height = (this.scrollHeight) + "px";
+    }
+
+    // Keypress 'Enter'
+    tx.addEventListener('keypress', function (e) {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            sendMessage();
+        }
+    });
+
+    // Initialize Camera on load
+    startCamera();
+</script>
+
+</body>
+</html>

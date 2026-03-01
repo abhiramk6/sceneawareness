@@ -1,0 +1,8 @@
+python main.py \
+  --image workshop.png \
+  --question "what can i make with the equipment here visible to me and the people i have along"
+
+
+  python main.py \
+  --image data.png \
+  --question "Is there any obstacle in front of the person?"
