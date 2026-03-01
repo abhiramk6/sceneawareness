@@ -36,3 +36,4 @@ smart_glasses/logs/
 build/
 dist/
 *.egg-info/
+
