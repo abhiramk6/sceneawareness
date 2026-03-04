@@ -200,13 +200,14 @@ class GeminiReasoner:
         session_history: list[dict[str, str]],
         obstacle_state: dict[str, Any],
         strict: bool = False,
+        include_depth: bool = True,
     ) -> GeminiResult:
         if not self.available or self._client is None or self._types is None:
             return GeminiResult(answer="", from_model=False, error="Gemini client unavailable")
 
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         frame_part = self._pil_to_part(Image.fromarray(frame_rgb))
-        depth_part = self._depth_to_part(depth_map)
+        depth_part = self._depth_to_part(depth_map) if include_depth else None
 
         crop_parts = []
         for poi in pois:
@@ -241,12 +242,16 @@ class GeminiReasoner:
 
         natural_rules = [
             "Speak like a calm human assistant in everyday language.",
-            "Line 1 should prioritize immediate safety and depth-aware movement advice.",
             "Line 2 should answer the user query directly using visible evidence.",
-            "Use region depth info (near/medium/far and closeness) before naming objects.",
             "If uncertain, say you are not sure instead of guessing.",
             "Two lines maximum.",
         ]
+        if include_depth:
+            natural_rules.insert(1, "Line 1 should prioritize immediate safety and depth-aware movement advice.")
+            natural_rules.insert(3, "Use region depth info (near/medium/far and closeness) before naming objects.")
+        else:
+            natural_rules.insert(1, "Line 1 should give cautious movement advice using only RGB evidence.")
+
         strict_rules = [
             "Do not confidently name objects unless they are present in label_hint (not object).",
             "If unsure about object identity, say object instead of guessing a class name.",
@@ -254,28 +259,36 @@ class GeminiReasoner:
 
         prompt = {
             "mode": "strict_grounded" if strict else "grounded",
-            "persona": "friendly depth-aware wearable guide",
+            "persona": "friendly wearable visual guide",
             "query": query,
             "instructions": natural_rules,
             "grounding_rules": strict_rules,
-            "depth_obstacle_state": obstacle_state,
             "region_summaries": region_summaries,
             "allowed_object_words": sorted(set(allowed_object_words)),
             "session_context": safe_history,
             "output_style": "2 short lines, natural speech",
         }
+        if include_depth:
+            prompt["depth_obstacle_state"] = obstacle_state
 
         if strict:
             prompt["instructions"].append("Stay conservative: avoid specific object names unless strongly grounded.")
 
+        observation_line = (
+            "You are given RGB frame, depth heatmap, region crops, and region depth metadata."
+            if include_depth
+            else "You are given RGB frame and region crops only (no depth signal)."
+        )
         text_prompt = (
             "You are assisting a person wearing smart glasses in real time.\n"
-            "You are given RGB frame, depth heatmap, region crops, and region depth metadata.\n"
+            f"{observation_line}\n"
             f"{json.dumps(prompt, ensure_ascii=True, indent=2)}"
         )
 
         try:
-            contents = [frame_part, depth_part]
+            contents = [frame_part]
+            if include_depth and depth_part is not None:
+                contents.append(depth_part)
             contents.extend(crop_parts)
             contents.append(text_prompt)
             response = self._client.models.generate_content(model=self.model_name, contents=contents)
@@ -303,6 +316,17 @@ class QueryService:
         self.segmenter = segmenter
         self.reasoner = reasoner
         self.metrics = metrics
+
+    def _use_depth_infusion(self) -> bool:
+        return self.settings.pipeline_variant.strip().lower() != "rgb_baseline"
+
+    def _baseline_obstacle_state(self) -> dict[str, Any]:
+        return {
+            "direction": "center",
+            "range": "unknown",
+            "score": 0.0,
+            "timestamp": time.time(),
+        }
 
     def _extract_mentions(self, answer: str) -> set[str]:
         text = answer.lower()
@@ -403,28 +427,44 @@ class QueryService:
         query_id = uuid.uuid4().hex[:12]
         t_start = time.perf_counter()
 
-        depth_map, depth_ts = self.state.get_latest_depth()
-        if depth_map is None or (time.time() - depth_ts) > self.settings.frame_stale_seconds:
-            depth_map = self.depth.estimate_closeness(frame_bgr)
+        use_depth_infusion = self._use_depth_infusion()
+        if use_depth_infusion:
+            depth_map, depth_ts = self.state.get_latest_depth()
+            if depth_map is None or (time.time() - depth_ts) > self.settings.frame_stale_seconds:
+                depth_map = self.depth.estimate_closeness(frame_bgr)
+        else:
+            depth_map = np.zeros((frame_bgr.shape[0], frame_bgr.shape[1]), dtype=np.float32)
 
         t_det_start = time.perf_counter()
         yolo_detections = self.detector.detect(frame_bgr)
         t_detection_ms = (time.perf_counter() - t_det_start) * 1000.0
 
         t_seg_start = time.perf_counter()
-        sam_masks = self.segmenter.segment(frame_bgr)
-        region_detections, region_masks = masks_to_region_detections(
-            masks=sam_masks,
-            frame_shape=(frame_bgr.shape[0], frame_bgr.shape[1]),
-            max_regions=max(6, self.settings.max_pois + 3),
-        )
+        region_detections: list[Detection]
+        region_masks: list[np.ndarray]
+        sam_masks: list[np.ndarray] = []
+        if use_depth_infusion:
+            sam_masks = self.segmenter.segment(frame_bgr)
+            region_detections, region_masks = masks_to_region_detections(
+                masks=sam_masks,
+                frame_shape=(frame_bgr.shape[0], frame_bgr.shape[1]),
+                max_regions=max(6, self.settings.max_pois + 3),
+            )
 
-        # Fallback when segmentation is unavailable: derive regions from detections.
-        if not region_detections and yolo_detections:
+            # Fallback when segmentation is unavailable: derive regions from detections.
+            if not region_detections and yolo_detections:
+                region_detections = yolo_detections
+                region_masks = attach_masks_to_detections(
+                    detections=yolo_detections,
+                    masks=sam_masks,
+                    frame_shape=(frame_bgr.shape[0], frame_bgr.shape[1]),
+                )
+        else:
+            # Baseline uses detector boxes only and skips depth-infused segmentation stages.
             region_detections = yolo_detections
             region_masks = attach_masks_to_detections(
                 detections=yolo_detections,
-                masks=sam_masks,
+                masks=[],
                 frame_shape=(frame_bgr.shape[0], frame_bgr.shape[1]),
             )
 
@@ -457,7 +497,8 @@ class QueryService:
             pois_raw.append(poi)
 
         selected_pois = select_top_pois(pois_raw, query_text=query, max_pois=self.settings.max_pois)
-        selected_pois = self.reasoner.relabel_region_cuts(frame_bgr=frame_bgr, pois=selected_pois)
+        if use_depth_infusion:
+            selected_pois = self.reasoner.relabel_region_cuts(frame_bgr=frame_bgr, pois=selected_pois)
         for poi in selected_pois:
             poi["spoken_label"] = self._spoken_label(poi)
 
@@ -473,7 +514,7 @@ class QueryService:
 
         t_gem_start = time.perf_counter()
         session_history = self.state.get_session_history()
-        obstacle_state = self.state.get_obstacle()
+        obstacle_state = self.state.get_obstacle() if use_depth_infusion else self._baseline_obstacle_state()
         primary = self.reasoner.answer(
             query=query,
             frame_bgr=frame_bgr,
@@ -482,6 +523,7 @@ class QueryService:
             session_history=session_history,
             obstacle_state=obstacle_state,
             strict=False,
+            include_depth=use_depth_infusion,
         )
 
         used_retry = False
@@ -515,6 +557,7 @@ class QueryService:
                 session_history=session_history,
                 obstacle_state=obstacle_state,
                 strict=True,
+                include_depth=use_depth_infusion,
             )
             answer_text = strict.answer
             if answer_text:
@@ -563,6 +606,7 @@ class QueryService:
             },
             "session_context": {
                 "frame_id": frame_id,
+                "pipeline_variant": self.settings.pipeline_variant,
                 "recent_turns": session_history[-4:],
                 "tracked_pois": self.state.get_pois(),
                 "obstacle_state": obstacle_state,

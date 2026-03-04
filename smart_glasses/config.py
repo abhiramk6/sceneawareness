@@ -21,6 +21,7 @@ class Settings:
     depth_invert: bool = _env_bool("DEPTH_INVERT", True)
     yolo_model: str = os.getenv("YOLO_MODEL", "yolov8n.pt")
     fastsam_model: str = os.getenv("FASTSAM_MODEL", "FastSAM-s.pt")
+    pipeline_variant: str = os.getenv("PIPELINE_VARIANT", "depth_infused")
     max_pois: int = int(os.getenv("MAX_POIS", "3"))
     gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
     gemini_api_key: str | None = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")

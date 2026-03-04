@@ -113,6 +113,49 @@ Returns:
 curl -o query_metrics.csv http://127.0.0.1:8000/api/metrics/export
 ```
 
+### Baseline vs depth-infused report flow
+
+1. Start server in baseline mode:
+
+```bash
+export PIPELINE_VARIANT=rgb_baseline
+uvicorn smart_glasses.main:app --host 0.0.0.0 --port 8000
+```
+
+2. Run fixed query batch and capture baseline CSV:
+
+```bash
+python3 /Users/abhiramkamini/Downloads/de/scripts/run_query_batch.py \
+  --queries-file /Users/abhiramkamini/Downloads/de/reports/eval_queries.txt \
+  --image /Users/abhiramkamini/Downloads/de/data.png \
+  --repeat 2 \
+  --output-csv /Users/abhiramkamini/Downloads/de/reports/metrics_baseline.csv
+```
+
+3. Restart server in depth-infused mode and repeat to capture depth CSV:
+
+```bash
+export PIPELINE_VARIANT=depth_infused
+uvicorn smart_glasses.main:app --host 0.0.0.0 --port 8000
+```
+
+```bash
+python3 /Users/abhiramkamini/Downloads/de/scripts/run_query_batch.py \
+  --queries-file /Users/abhiramkamini/Downloads/de/reports/eval_queries.txt \
+  --image /Users/abhiramkamini/Downloads/de/data.png \
+  --repeat 2 \
+  --output-csv /Users/abhiramkamini/Downloads/de/reports/metrics_depth.csv
+```
+
+4. Build side-by-side markdown report:
+
+```bash
+python3 /Users/abhiramkamini/Downloads/de/scripts/generate_depth_report.py \
+  --input /Users/abhiramkamini/Downloads/de/reports/metrics_depth.csv \
+  --baseline-csv /Users/abhiramkamini/Downloads/de/reports/metrics_baseline.csv \
+  --output /Users/abhiramkamini/Downloads/de/reports/depth_vs_baseline_report.md
+```
+
 ## Environment knobs
 
 - `DEPTH_FPS` default `4.0`
@@ -120,6 +163,7 @@ curl -o query_metrics.csv http://127.0.0.1:8000/api/metrics/export
 - `DEPTH_INVERT` default `true`
 - `YOLO_MODEL` default `yolov8n.pt`
 - `FASTSAM_MODEL` default `FastSAM-s.pt`
+- `PIPELINE_VARIANT` default `depth_infused` (`rgb_baseline` for baseline ablation)
 - `MAX_POIS` default `3`
 - `GEMINI_MODEL` default `gemini-2.5-flash`
 - `FRAME_STALE_SECONDS` default `4.0`
