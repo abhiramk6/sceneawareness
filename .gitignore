@@ -18,6 +18,7 @@ env/
 # Secrets / env files
 .env
 .env.*
+!.env.example
 *.pem
 *.key
 *.crt
@@ -38,3 +39,33 @@ dist/
 *.egg-info/
 
 *commands.sh
+# Datasets and training outputs
+data/
+runs/
+models/
+
+
+# --- added: keep the repo to code only ---
+# secrets
+.env
+.env.*
+!.env.example
+# models, datasets, training outputs
+*.pt
+*.pth
+*.onnx
+*.safetensors
+models/
+data/
+runs/
+# documentation, report, slides and recovered research sources (not pushed)
+*.md
+docs/
+report/
+presentation/
+# local tooling
+.venv/
+.ppt_build/
+smart_glasses/logs/
+*.log
+.DS_Store

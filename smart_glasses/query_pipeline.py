@@ -3,10 +3,15 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -202,13 +207,13 @@ class GeminiReasoner:
         strict: bool = False,
         include_depth: bool = True,
     ) -> GeminiResult:
-        if not self.available or self._client is None or self._types is None:
-            return GeminiResult(answer="", from_model=False, error="Gemini client unavailable")
+        use_gemini = self.available and self._client is not None and self._types is not None
 
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
-        frame_part = self._pil_to_part(Image.fromarray(frame_rgb))
-        depth_part = self._depth_to_part(depth_map) if include_depth else None
+        frame_part = self._pil_to_part(Image.fromarray(frame_rgb)) if use_gemini else None
+        depth_part = self._depth_to_part(depth_map) if (use_gemini and include_depth) else None
 
+        crop_images: list[Image.Image] = []
         crop_parts = []
         for poi in pois:
             x1, y1, x2, y2 = [int(v) for v in poi["bbox_xyxy"]]
@@ -217,7 +222,9 @@ class GeminiReasoner:
             x2 = min(frame_rgb.shape[1], max(x1 + 1, x2))
             y2 = min(frame_rgb.shape[0], max(y1 + 1, y2))
             crop_img = Image.fromarray(frame_rgb[y1:y2, x1:x2])
-            crop_parts.append(self._pil_to_part(crop_img))
+            crop_images.append(crop_img)
+            if use_gemini:
+                crop_parts.append(self._pil_to_part(crop_img))
 
         last_turns = session_history[-4:]
         safe_history = [{"role": t.get("role", ""), "content": t.get("content", "")} for t in last_turns]
@@ -285,17 +292,63 @@ class GeminiReasoner:
             f"{json.dumps(prompt, ensure_ascii=True, indent=2)}"
         )
 
+        error = "Gemini client unavailable"
+        if use_gemini:
+            try:
+                contents = [frame_part]
+                if include_depth and depth_part is not None:
+                    contents.append(depth_part)
+                contents.extend(crop_parts)
+                contents.append(text_prompt)
+                response = self._client.models.generate_content(model=self.model_name, contents=contents)
+                text = getattr(response, "text", None) or "I am not sure from this frame."
+                return GeminiResult(answer=self._truncate_two_lines(text), from_model=True)
+            except Exception as exc:  # noqa: BLE001
+                error = str(exc)
+
+        claude_text = self._claude_answer(frame_rgb, depth_map, include_depth, crop_images, text_prompt)
+        if claude_text:
+            return GeminiResult(answer=self._truncate_two_lines(claude_text), from_model=True)
+        return GeminiResult(answer="", from_model=False, error=error)
+
+    def _claude_answer(
+        self,
+        frame_rgb: np.ndarray,
+        depth_map: np.ndarray,
+        include_depth: bool,
+        crop_images: list[Image.Image],
+        text_prompt: str,
+    ) -> str | None:
+        """Fallback VLM: the Claude Code CLI (uses the user's Claude login, no API key). Set CLAUDE_FALLBACK=0 to disable."""
+        if os.getenv("CLAUDE_FALLBACK", "1").strip().lower() in {"0", "false", "no", "off"}:
+            return None
+        binary = os.getenv("CLAUDE_BIN") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
+        if not Path(binary).exists():
+            return None
         try:
-            contents = [frame_part]
-            if include_depth and depth_part is not None:
-                contents.append(depth_part)
-            contents.extend(crop_parts)
-            contents.append(text_prompt)
-            response = self._client.models.generate_content(model=self.model_name, contents=contents)
-            text = getattr(response, "text", None) or "I am not sure from this frame."
-            return GeminiResult(answer=self._truncate_two_lines(text), from_model=True)
-        except Exception as exc:  # noqa: BLE001
-            return GeminiResult(answer="", from_model=False, error=str(exc))
+            with tempfile.TemporaryDirectory() as tmp:
+                Image.fromarray(frame_rgb).save(f"{tmp}/frame.png")
+                files = ["frame.png = the RGB camera frame"]
+                if include_depth:
+                    depth_u8 = np.clip(depth_map * 255.0, 0, 255).astype(np.uint8)
+                    heat = cv2.cvtColor(cv2.applyColorMap(depth_u8, cv2.COLORMAP_TURBO), cv2.COLOR_BGR2RGB)
+                    Image.fromarray(heat).save(f"{tmp}/depth.png")
+                    files.append("depth.png = depth heatmap (warm colours are near)")
+                for i, crop in enumerate(crop_images, 1):
+                    crop.save(f"{tmp}/crop_{i}.png")
+                    files.append(f"crop_{i}.png = region crop {i}, in the order of region_summaries")
+                prompt = (
+                    f"Use the Read tool to open these image files in {tmp}:\n- " + "\n- ".join(files) + "\n\n"
+                    + text_prompt + "\n\nStrict rule: name an object only with a word from allowed_object_words; for anything else (table, chair, mug, shelf, etc.) say 'object' or 'something' and do not name it. Reply with only the two-line answer, no preamble."
+                )
+                proc = subprocess.run(
+                    [binary, "-p", prompt, "--allowedTools", "Read", "--output-format", "text"],
+                    cwd=tmp, capture_output=True, text=True, timeout=int(os.getenv("CLAUDE_TIMEOUT", "90")),
+                )
+            out = (proc.stdout or "").strip()
+            return out if proc.returncode == 0 and out else None
+        except Exception:  # noqa: BLE001
+            return None
 
 
 class QueryService:
@@ -434,6 +487,10 @@ class QueryService:
                 depth_map = self.depth.estimate_closeness(frame_bgr)
         else:
             depth_map = np.zeros((frame_bgr.shape[0], frame_bgr.shape[1]), dtype=np.float32)
+
+        if depth_map.shape[:2] != frame_bgr.shape[:2]:
+            # The background depth loop can lag behind a source with a different resolution; match the current frame.
+            depth_map = cv2.resize(depth_map, (frame_bgr.shape[1], frame_bgr.shape[0]), interpolation=cv2.INTER_LINEAR)
 
         t_det_start = time.perf_counter()
         yolo_detections = self.detector.detect(frame_bgr)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 from dataclasses import dataclass
 from typing import Any
@@ -223,7 +224,7 @@ class FastSamSegmenter:
             results = self._model.predict(
                 source=frame_bgr,
                 conf=0.25,
-                imgsz=1024,
+                imgsz=int(os.getenv("FASTSAM_IMGSZ", "1024")),
                 iou=0.9,
                 retina_masks=True,
                 verbose=False,

@@ -109,7 +109,8 @@ def build_app() -> FastAPI:
 
     @app.get("/api/health", response_model=HealthResponse)
     async def health() -> HealthResponse:
-        frame_available = state.get_latest_frame() is not None
+        frame_pack = state.get_latest_frame()
+        frame_available = frame_pack is not None and (time.time() - frame_pack[1]) <= settings.frame_stale_seconds
         return HealthResponse(
             status="ok",
             frame_available=frame_available,
