@@ -1,67 +1,56 @@
-# Smart Wearable Glasses (Server-Centric Prototype)
+# Depth-Aware Scene Understanding
 
-This repo now contains a college-friendly, server-centric prototype where the device only streams frames and the server handles depth, obstacle awareness, query-based scene understanding, Gemini reasoning, verification, session memory, and CSV metrics logging.
+This repository contains the depth-aware, voice-interactive scene-understanding application and its research artifacts. The saved evidence, evaluation scope, limitations, and handoff are maintained in [`knowledge_base/README.md`](knowledge_base/README.md).
 
-## What is implemented
+## Current software path
 
-- `POST /api/frame`: ingest camera frame (raw `image/jpeg`, multipart, or base64 JSON).
-- Continuous depth loop (always-on) using monocular depth estimation.
-- `GET /api/state/obstacle`: returns directional obstacle state.
-- `POST /api/query`: runs on-demand pipeline:
-  - YOLO detection
-  - FastSAM segmentation (fallback to bbox masks)
-  - POI packaging with position + near/medium/far
-  - Gemini 2.5 Flash reasoning
-  - hallucination cross-check + one strict retry
-  - conservative fallback if mismatch persists
-- Session context memory (recent turns + POIs).
-- `GET /api/metrics/export`: CSV export for report latency table.
-- Minimal dashboard UI at `/`.
-- Device-side webcam streamer script.
+- FastAPI serves the page at `/` and accepts frames at `POST /api/frame`.
+- The browser page requests camera permission after **Start camera** is selected, shows the live preview, and uploads reduced-size JPEG frames to the local server.
+- `POST /api/query` runs the existing detector, segmentation/region, POI, depth, VLM, and verification path.
+- Session turns and the last selected POIs are available at `GET /api/state/session`.
+- Query metrics can be exported at `GET /api/metrics/export` after at least one query has been logged.
 
-## Project layout
+Current monocular depth values are relative estimates, not calibrated metres. The depth model can use CPU and may be slow. The saved evaluation covers YOLOv8n fine-tuning on a small egocentric subset with teacher pseudo-labels. Gemini responses require an API key; the pipeline has a conservative fallback when the VLM is unavailable. Relative depth is not calibrated distance.
 
-- `/Users/abhiramkamini/Downloads/de/smart_glasses/main.py` FastAPI app + endpoints + depth loop
-- `/Users/abhiramkamini/Downloads/de/smart_glasses/perception.py` depth / obstacle / YOLO / FastSAM helpers
-- `/Users/abhiramkamini/Downloads/de/smart_glasses/query_pipeline.py` query orchestration + Gemini + verification
-- `/Users/abhiramkamini/Downloads/de/smart_glasses/state.py` shared frame/depth/session state
-- `/Users/abhiramkamini/Downloads/de/smart_glasses/metrics.py` CSV logger
-- `/Users/abhiramkamini/Downloads/de/smart_glasses/static/index.html` dashboard
-- `/Users/abhiramkamini/Downloads/de/scripts/webcam_uploader.py` webcam uploader
+## Run locally
 
-## Setup
-
-1. Activate environment and install dependencies:
+Use Python 3.11 or newer in a virtual environment. Check `python3 --version` first; the system Python on this Mac is 3.9.6, which is too old for this project. If your newer interpreter is named `python3.12`, use it to create the environment:
 
 ```bash
-cd /Users/abhiramkamini/Downloads/de
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
+cd /Users/abhiramabhiram/sceneawareness
+python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt
 ```
 
-2. Set Gemini key (AI Studio key):
+Set `GEMINI_API_KEY` in your shell if using Gemini, then start the server:
 
 ```bash
-export GEMINI_API_KEY="YOUR_KEY_HERE"
+export GEMINI_API_KEY="your-key"
+python -m uvicorn smart_glasses.main:app --host 127.0.0.1 --port 8000
 ```
 
-3. Run server:
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000), click **Start camera**, and allow camera access in the browser and macOS Privacy & Security settings. Chrome and Safari camera capture are currently unverified on this machine; the UI displays the capture error if no device is exposed. The health panel reports whether a fresh frame is available. The separate OpenCV webcam uploader is no longer required for the browser flow. Keep the server bound to localhost for laptop use.
 
-```bash
-uvicorn smart_glasses.main:app --host 0.0.0.0 --port 8000 --reload
-```
+First model startup may download model weights. Dependencies include PyTorch, Transformers, OpenCV, Ultralytics, and Google GenAI; installation size and runtime depend on the machine.
 
-4. Run webcam streamer in another terminal:
+## Main files
 
-```bash
-source venv/bin/activate
-python /Users/abhiramkamini/Downloads/de/scripts/webcam_uploader.py --server http://127.0.0.1:8000 --fps 8 --show
-```
+- `smart_glasses/main.py` — FastAPI routes and background depth loop.
+- `smart_glasses/perception.py` — depth, obstacle, YOLO, and FastSAM helpers.
+- `smart_glasses/query_pipeline.py` — query orchestration, POI packaging, VLM reasoning, and verification.
+- `smart_glasses/state.py` — shared frame, depth, POI, and session state.
+- `smart_glasses/metrics.py` — query metrics CSV logging.
+- `smart_glasses/static/index.html` — camera, query, and results page.
+- `run.sh` — starts the server, loading `GEMINI_API_KEY` from a git-ignored `.env` (see `.env.example`).
+- `docs/` — `PROJECT.md` (status/handoff), `MODELS.md` (sourced model comparison), `EVALUATION.md` (metrics), `LITERATURE.md`; `docs/archive/` holds earlier notes, `docs/sources/` the recovered ChatGPT sources.
+- `presentation/final/` — final 17-slide defense presentation; `presentation/build/` — editable deck source and validation receipt.
+- `documents/` — Phase 2 review report in DOCX and PDF; `knowledge_base/README.md` — project evidence, results, limitations, and handoff context.
+- `report/` — earlier M.Tech report source and figures; `scripts/finetune_yolo_egocentric.py` — egocentric detector adaptation experiment.
+- `samples/` — sample image for smoke tests. `legacy/` — earlier scripts kept for reference. `scripts/` — webcam uploader.
 
-5. Open dashboard:
-
-- [http://127.0.0.1:8000](http://127.0.0.1:8000)
+Keep application observations separate from model benchmarks. Record hardware, checkpoint, dataset split, and metric definitions for any new evaluation.
 
 ## Core API
 
@@ -159,7 +148,8 @@ python3 /Users/abhiramkamini/Downloads/de/scripts/generate_depth_report.py \
 ## Environment knobs
 
 - `DEPTH_FPS` default `4.0`
-- `DEPTH_MODEL` default `Intel/dpt-hybrid-midas`
+- `DEPTH_MODEL` default `Intel/dpt-hybrid-midas` (`run.sh` sets `depth-anything/Depth-Anything-V2-Small-hf`)
+- `FASTSAM_IMGSZ` default `1024` (`run.sh` sets `640`)
 - `DEPTH_INVERT` default `true`
 - `YOLO_MODEL` default `yolov8n.pt`
 - `FASTSAM_MODEL` default `FastSAM-s.pt`
@@ -167,10 +157,16 @@ python3 /Users/abhiramkamini/Downloads/de/scripts/generate_depth_report.py \
 - `MAX_POIS` default `3`
 - `GEMINI_MODEL` default `gemini-2.5-flash`
 - `FRAME_STALE_SECONDS` default `4.0`
+- `CLAUDE_FALLBACK` default `1`: if Gemini is unavailable or out of quota, the Claude Code CLI (your own login, no API key) answers instead; set `0` to disable. `CLAUDE_BIN`, `CLAUDE_TIMEOUT` (default 90 s) tune it.
 
 ## Notes for milestone demo
 
 - If `ultralytics` model weights are unavailable, detection/segmentation gracefully fall back and the server still runs.
 - If Gemini key is missing or fails, pipeline returns conservative non-hallucinated summaries.
 - Latencies per query are logged to CSV automatically at:
-  - `/Users/abhiramkamini/Downloads/de/smart_glasses/logs/query_metrics.csv`
+  - `smart_glasses/logs/query_metrics.csv`
+
+
+## Quick start
+
+Copy `.env.example` to `.env` and set `GEMINI_API_KEY`, then run `./run.sh` and open http://127.0.0.1:8000/ in Chrome. Use Start camera, or the file picker to feed an image/video. Voice: **Speak** asks by microphone (Chrome speech recognition) and **Speak answers** reads replies aloud (browser speech synthesis).

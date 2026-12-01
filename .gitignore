@@ -69,3 +69,5 @@ presentation/
 smart_glasses/logs/
 *.log
 .DS_Store
+!knowledge_base/README.md
+/.chart-data-*/
