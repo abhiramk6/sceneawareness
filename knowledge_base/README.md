@@ -96,3 +96,8 @@ The deliverable is the verified local PowerPoint file. A separate Google Slides 
 ## Phase 2 review report
 
 `documents/abhi-Lit-Survey-Report-Phase2.docx` and its PDF copy preserve the Phase 1 report content and add a 13-page implementation section on pages 25–37. The 40-page report includes the populated contents page and project diagrams, results, and screenshots.
+
+
+## Live application readiness (2026-12-01)
+
+A local startup check returned HTTP 200 from `/api/health`. YOLO and FastSAM were available and the depth loop was active. No camera frame was present because the browser camera was not started during the check. The current `.env` contains no `GEMINI_API_KEY`, and Claude Code reports `loggedIn=false`. A live VLM answer therefore needs either a Gemini API key in the local `.env` file or a Claude Code sign-in before the presentation. Do not commit `.env` or share API keys in chat.
