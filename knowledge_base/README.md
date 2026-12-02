@@ -95,7 +95,7 @@ The deliverable is the verified local PowerPoint file. A separate Google Slides 
 
 ## Phase 2 review report
 
-`documents/abhi-Lit-Survey-Report-Phase2.docx` and its PDF copy preserve the Phase 1 report content and add a 13-page implementation section on pages 25–37. The 40-page report includes the populated contents page and project diagrams, results, and screenshots.
+`documents/abhi-Lit-Survey-Report-Phase2.docx` and its PDF copy preserve the Phase 1 report content and add a 13-page implementation section on pages 25–37. The 42-page report includes a contents page plus separate lists of tables and figures, each with aligned page numbers and project diagrams, results, and screenshots.
 
 
 ## Live application readiness (2026-12-01)
