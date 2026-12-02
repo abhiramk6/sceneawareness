@@ -133,6 +133,31 @@ def apply_section5_font_standard(doc):
                                 set_family_and_size(run, 10)
 
 
+def update_review_label(doc):
+    replacements = 0
+    for p in doc.paragraphs:
+        for run in p.runs:
+            if "Review 1" in run.text:
+                replacements += run.text.count("Review 1")
+                run.text = run.text.replace("Review 1", "Review 2")
+    for table in doc.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                for p in cell.paragraphs:
+                    for run in p.runs:
+                        if "Review 1" in run.text:
+                            replacements += run.text.count("Review 1")
+                            run.text = run.text.replace("Review 1", "Review 2")
+    for section in doc.sections:
+        for area in (section.header, section.footer):
+            for p in area.paragraphs:
+                for run in p.runs:
+                    if "Review 1" in run.text:
+                        replacements += run.text.count("Review 1")
+                        run.text = run.text.replace("Review 1", "Review 2")
+    return replacements
+
+
 def add_result_run(parent, text=None, tab=False, br=False, bold=False, before=None):
     run = OxmlElement("w:r")
     rpr = OxmlElement("w:rPr")
@@ -253,6 +278,8 @@ def main():
         section5.runs[0].text = "5. Implementation and Results"
         for run in section5.runs[1:]:
             run.text = ""
+
+    print("review_label_replacements", update_review_label(doc))
 
     refresh_cached_toc(toc)
 
