@@ -89,7 +89,51 @@ def set_run_font(run, size=12, bold=False):
     sz.set(qn("w:val"), str(int(size * 2)))
 
 
-def add_result_run(parent, text=None, tab=False, br=False, bold=False):
+def set_family_and_size(run, size):
+    run.font.name = FONT
+    run.font.size = Pt(size)
+    rpr = run._element.get_or_add_rPr()
+    rfonts = rpr.rFonts
+    if rfonts is None:
+        rfonts = OxmlElement("w:rFonts")
+        rpr.insert(0, rfonts)
+    for attr in ("ascii", "hAnsi", "eastAsia", "cs"):
+        rfonts.set(qn(f"w:{attr}"), FONT)
+
+
+def apply_section5_font_standard(doc):
+    inside = False
+    for block in doc._element.body.iterchildren():
+        if block.tag == qn("w:p"):
+            p = Paragraph(block, doc)
+            text = p.text.strip()
+            if text.startswith("5. Implementation and Results"):
+                inside = True
+            elif text == "REFERENCES":
+                inside = False
+            if not inside:
+                continue
+            is_caption = text.startswith("Figure 5.")
+            if p.style.name.startswith("Heading"):
+                for run in p.runs:
+                    if run.text:
+                        set_family_and_size(run, p.style.font.size.pt if p.style.font.size else 12)
+            else:
+                for run in p.runs:
+                    if run.text:
+                        set_family_and_size(run, 10 if is_caption else 12)
+        elif block.tag == qn("w:tbl") and inside:
+            from docx.table import Table
+            table = Table(block, doc)
+            for row in table.rows:
+                for cell in row.cells:
+                    for p in cell.paragraphs:
+                        for run in p.runs:
+                            if run.text:
+                                set_family_and_size(run, 10)
+
+
+def add_result_run(parent, text=None, tab=False, br=False, bold=False, before=None):
     run = OxmlElement("w:r")
     rpr = OxmlElement("w:rPr")
     fonts = OxmlElement("w:rFonts")
@@ -112,7 +156,10 @@ def add_result_run(parent, text=None, tab=False, br=False, bold=False):
         run.append(OxmlElement("w:tab"))
     if br:
         run.append(OxmlElement("w:br"))
-    parent.append(run)
+    if before is None:
+        parent.append(run)
+    else:
+        parent.insert(parent.index(before), run)
 
 
 def refresh_cached_toc(paragraph):
@@ -121,11 +168,14 @@ def refresh_cached_toc(paragraph):
     separate = next(x for x in fld_chars if x.get(qn("w:fldCharType")) == "separate")
     end = next(x for x in fld_chars if x.get(qn("w:fldCharType")) == "end")
 
-    # Preserve the TOC field code and replace only its cached display result.
-    children = list(p)
-    separate_i, end_i = children.index(separate.getparent()), children.index(end.getparent())
-    for child in children[separate_i + 1 : end_i]:
-        p.remove(child)
+    # Preserve the field instructions, discard cached content from previous
+    # generators, then place one replacement cache before the field end.
+    end_run = end.getparent()
+    field_runs = {node.getparent() for node in fld_chars}
+    field_runs.update(node.getparent() for node in p.iter(qn("w:instrText")))
+    for child in list(p):
+        if child.tag == qn("w:r") and child not in field_runs:
+            p.remove(child)
 
     ppr = p.find(qn("w:pPr"))
     if ppr is None:
@@ -149,12 +199,12 @@ def refresh_cached_toc(paragraph):
 
     for i, (label, page, level) in enumerate(TOC_ENTRIES):
         for _ in range(level):
-            add_result_run(p, tab=True)
-        add_result_run(p, text=label, bold=(level == 0))
-        add_result_run(p, tab=True)
-        add_result_run(p, text=str(page))
+            add_result_run(p, tab=True, before=end_run)
+        add_result_run(p, text=label, bold=(level == 0), before=end_run)
+        add_result_run(p, tab=True, before=end_run)
+        add_result_run(p, text=str(page), before=end_run)
         if i < len(TOC_ENTRIES) - 1:
-            add_result_run(p, br=True)
+            add_result_run(p, br=True, before=end_run)
 
 
 def set_heading_format(p, text, page_break=True):
@@ -195,23 +245,33 @@ def main():
         for p in doc.paragraphs
         if "TOC" in p._p.xml and "ABSTRACT" in p.text and "SCOPE OF THE PROJECT" in p.text
     )
-    section5 = next(p for p in doc.paragraphs if p.text.startswith("5. Phase 2 Review:"))
-    section5.runs[0].text = "5. Implementation and Results"
-    for run in section5.runs[1:]:
-        run.text = ""
+    section5 = next(
+        p for p in doc.paragraphs
+        if p.text.startswith("5. Phase 2 Review:") or p.text.startswith("5. Implementation and Results")
+    )
+    if section5.text.startswith("5. Phase 2 Review:"):
+        section5.runs[0].text = "5. Implementation and Results"
+        for run in section5.runs[1:]:
+            run.text = ""
 
     refresh_cached_toc(toc)
 
-    anchor = toc._p
-    heading = doc.add_paragraph()
-    set_heading_format(heading, "LIST OF TABLES")
-    anchor.addnext(heading._p)
-    anchor = add_index_rows(doc, heading._p, TABLES)
+    has_indices = any(p.text.strip() == "LIST OF TABLES" for p in doc.paragraphs) and any(
+        p.text.strip() == "LIST OF FIGURES" for p in doc.paragraphs
+    )
+    if not has_indices:
+        anchor = toc._p
+        heading = doc.add_paragraph()
+        set_heading_format(heading, "LIST OF TABLES")
+        anchor.addnext(heading._p)
+        anchor = add_index_rows(doc, heading._p, TABLES)
 
-    heading = doc.add_paragraph()
-    set_heading_format(heading, "LIST OF FIGURES")
-    anchor.addnext(heading._p)
-    anchor = add_index_rows(doc, heading._p, FIGURES)
+        heading = doc.add_paragraph()
+        set_heading_format(heading, "LIST OF FIGURES")
+        anchor.addnext(heading._p)
+        add_index_rows(doc, heading._p, FIGURES)
+
+    apply_section5_font_standard(doc)
 
     doc.save(OUTPUT)
     print(OUTPUT)
