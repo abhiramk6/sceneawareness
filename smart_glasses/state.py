@@ -22,6 +22,8 @@ class SharedState:
             "range": "far",
             "score": 0.0,
             "timestamp": 0.0,
+            "frame_id": 0,
+            "sector_scores": {"left": 0.0, "center": 0.0, "right": 0.0},
         }
 
         self._session_history: deque[dict[str, str]] = deque(maxlen=session_history_size)

@@ -122,6 +122,10 @@ class DepthEstimator:
 
 
 class ObstacleAnalyzer:
+    def __init__(self, center_roi_top: float = 0.25, center_roi_bottom: float = 0.85) -> None:
+        self.center_roi_top = min(0.9, max(0.0, center_roi_top))
+        self.center_roi_bottom = min(1.0, max(self.center_roi_top + 0.05, center_roi_bottom))
+
     def analyze(self, closeness: np.ndarray) -> dict[str, Any]:
         h, w = closeness.shape
         one_third = w // 3
@@ -138,6 +142,10 @@ class ObstacleAnalyzer:
 
         direction = max(scores, key=scores.get)
         score = scores[direction]
+        y1 = min(h - 1, int(h * self.center_roi_top))
+        y2 = max(y1 + 1, min(h, int(h * self.center_roi_bottom)))
+        center_forward = closeness[y1:y2, one_third:2 * one_third]
+        center_forward_score = float(np.percentile(center_forward, 90)) if center_forward.size else scores["center"]
         return {
             "direction": direction,
             "range": _bucket_range(score),
@@ -145,6 +153,7 @@ class ObstacleAnalyzer:
             "timestamp": 0.0,
             "frame_shape": [h, w],
             "sector_scores": scores,
+            "center_forward_score": center_forward_score,
         }
 
 

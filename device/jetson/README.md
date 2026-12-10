@@ -30,6 +30,8 @@ sudo systemctl stop sceneawareness-camera sceneawareness-depth-monitor
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000) on the laptop. The latest Nano frame appears automatically; type or dictate a question and the answer is shown in the browser and spoken through the Jetson headphones. Answer WAV files stay in the git-ignored server outbox until the Nano confirms playback, then are removed. The checked “Speak answers through Jetson headphones” option can be unchecked for a text-only reply.
 
+The website can also sound an experimental center-path warning from its relative-depth estimate. Click **Enable site obstacle alerts** once; the browser will speak a warning and play a double buzzer through the laptop's current audio output. This site cue is separate from the Jetson D455 monitor and does not replace its calibrated depth alerts.
+
 To inspect the services, run `sudo journalctl -u sceneawareness-camera -f` and `sudo journalctl -u sceneawareness-depth-monitor -f` on the Nano.
 
 From the Mac, [`start_sceneawareness_demo.sh`](../../start_sceneawareness_demo.sh) starts the laptop server, updates/restarts both Jetson services, and opens Chrome.

@@ -15,6 +15,9 @@ class ObstacleState(BaseModel):
     range: str
     score: float
     timestamp: float
+    frame_id: int = 0
+    sector_scores: dict[str, float] = Field(default_factory=dict)
+    center_forward_score: float = 0.0
 
 
 class DetectionRecord(BaseModel):
@@ -60,3 +63,9 @@ class HealthResponse(BaseModel):
     fastsam_available: bool
     gemini_available: bool
     audio_device_connected: bool = False
+    frame_id: int = 0
+    web_obstacle_warn_score: float = 0.67
+    web_obstacle_clear_score: float = 0.50
+    web_obstacle_confirm_frames: int = 2
+    web_obstacle_clear_frames: int = 2
+    web_obstacle_alert_repeat_seconds: float = 6.0

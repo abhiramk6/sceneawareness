@@ -52,6 +52,9 @@
     .depth-values div { display: grid; gap: 3px; }
     .depth-values span { color: #555; font-size: 0.85rem; }
     .depth-values strong { font-size: 1.1rem; font-weight: 600; }
+    .obstacle-alert { margin-top: 14px; padding: 10px 12px; border-left: 4px solid #49714b; background: #f2f7f2; }
+    .obstacle-alert.active { border-color: #b3261e; background: #fff1f0; color: #7d1712; font-weight: 700; }
+    .obstacle-alert-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 10px; }
 
     .chat-log { display: grid; gap: 12px; max-height: 440px; overflow-y: auto; padding: 4px 2px; }
     .message { padding: 10px 12px; border: 1px solid #ddd; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
@@ -125,7 +128,12 @@
             <div><span>Relative range</span><strong id="obsRange">—</strong></div>
             <div><span>Closeness score</span><strong id="obsScore">—</strong></div>
           </div>
-          <div class="depth-note">This is normalized monocular depth output, not a calibrated distance in metres.</div>
+          <div id="obstacleAlert" class="obstacle-alert" role="status" aria-live="assertive">Obstacle alert: waiting for a fresh camera frame.</div>
+          <div class="obstacle-alert-row">
+            <button id="enableObstacleAlerts" type="button">Enable site obstacle alerts</button>
+            <span class="muted" id="obstacleAudioStatus">Audio is off until enabled.</span>
+          </div>
+          <div class="depth-note">The site uses relative monocular depth, not calibrated distance. Audible alerts require enabling browser audio and are an experimental cue, not a mobility safety system. For calibrated on-device depth, use the Jetson D455 monitor.</div>
         </section>
 
         <section class="section" aria-labelledby="selectedHeading">
@@ -183,6 +191,9 @@
       const obsDirection = document.getElementById('obsDirection');
       const obsRange = document.getElementById('obsRange');
       const obsScore = document.getElementById('obsScore');
+      const obstacleAlert = document.getElementById('obstacleAlert');
+      const enableObstacleAlertsButton = document.getElementById('enableObstacleAlerts');
+      const obstacleAudioStatus = document.getElementById('obstacleAudioStatus');
       const chatLog = document.getElementById('chatLog');
       const emptyChat = document.getElementById('emptyChat');
       const queryForm = document.getElementById('queryForm');
@@ -237,6 +248,82 @@
       let cameraDevices = [];
       const uploadIntervalMs = 300;
       const maximumFrameWidth = 640;
+      let latestHealth = null;
+      let alertsEnabled = false;
+      let audioContext = null;
+      let nearFrameCount = 0;
+      let clearFrameCount = 0;
+      let lastObstacleFrameId = 0;
+      let lastAlertAt = 0;
+      let obstacleAlarmActive = false;
+      let obstacleAlertSettings = {
+        warn: 0.67, clear: 0.50, confirmFrames: 2, clearFrames: 2, repeatMs: 6000,
+      };
+
+      function updateObstacleAlert(message, active = false) {
+        obstacleAlert.textContent = `Obstacle alert: ${message}`;
+        obstacleAlert.classList.toggle('active', active);
+      }
+
+      function playSiteBuzzer() {
+        if (!audioContext) return;
+        const start = audioContext.currentTime;
+        for (const [index, frequency] of [880, 660].entries()) {
+          const onset = start + index * 0.22;
+          const oscillator = audioContext.createOscillator();
+          const gain = audioContext.createGain();
+          oscillator.type = 'square';
+          oscillator.frequency.value = frequency;
+          gain.gain.setValueAtTime(0.0001, onset);
+          gain.gain.exponentialRampToValueAtTime(0.16, onset + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0001, onset + 0.13);
+          oscillator.connect(gain);
+          gain.connect(audioContext.destination);
+          oscillator.start(onset);
+          oscillator.stop(onset + 0.14);
+        }
+      }
+
+      function playSiteObstacleWarning() {
+        playSiteBuzzer();
+        if ('speechSynthesis' in window && 'SpeechSynthesisUtterance' in window) {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance('Obstacle ahead. Please stop.');
+          utterance.volume = 1;
+          utterance.rate = 1.05;
+          window.setTimeout(() => window.speechSynthesis.speak(utterance), 400);
+          obstacleAudioStatus.textContent = 'Site audio enabled · voice alert and double buzzer.';
+        } else {
+          obstacleAudioStatus.textContent = 'Site audio enabled · double buzzer (voice synthesis unavailable).';
+        }
+      }
+
+      enableObstacleAlertsButton.addEventListener('click', async () => {
+        if (alertsEnabled) {
+          alertsEnabled = false;
+          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          obstacleAudioStatus.textContent = 'Audio is off until enabled.';
+          enableObstacleAlertsButton.textContent = 'Enable site obstacle alerts';
+          return;
+        }
+        try {
+          const AudioContextApi = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextApi) throw new Error('Web Audio is unavailable in this browser.');
+          audioContext ||= new AudioContextApi();
+          await audioContext.resume();
+          alertsEnabled = true;
+          enableObstacleAlertsButton.textContent = 'Disable site obstacle alerts';
+          obstacleAudioStatus.textContent = 'Site audio enabled · alerts play on this computer.';
+          if (obstacleAlarmActive) {
+            lastAlertAt = Date.now();
+            playSiteObstacleWarning();
+          } else {
+            playSiteBuzzer();
+          }
+        } catch (error) {
+          obstacleAudioStatus.textContent = `Could not enable site audio: ${error.message || error}`;
+        }
+      });
 
       function addMessage(role, text, meta = '') {
         if (emptyChat) emptyChat.remove();
@@ -464,6 +551,14 @@
           const response = await fetch('/api/health', { cache: 'no-store' });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const data = await response.json();
+          latestHealth = data;
+          obstacleAlertSettings = {
+            warn: Number(data.web_obstacle_warn_score ?? 0.67),
+            clear: Number(data.web_obstacle_clear_score ?? 0.50),
+            confirmFrames: Math.max(1, Number(data.web_obstacle_confirm_frames ?? 2)),
+            clearFrames: Math.max(1, Number(data.web_obstacle_clear_frames ?? 2)),
+            repeatMs: Math.max(1000, Number(data.web_obstacle_alert_repeat_seconds ?? 6) * 1000),
+          };
           remoteFrameAvailable = Boolean(data.frame_available);
           if (!sourceActive()) {
             remoteFrame.classList.toggle('active', remoteFrameAvailable);
@@ -494,6 +589,50 @@
           obsDirection.textContent = data.direction || '—';
           obsRange.textContent = data.range || '—';
           obsScore.textContent = Number(data.score || 0).toFixed(3);
+
+          if (!latestHealth?.frame_available) {
+            nearFrameCount = 0;
+            clearFrameCount = 0;
+            obstacleAlarmActive = false;
+            updateObstacleAlert('waiting for a fresh camera frame.');
+            return;
+          }
+          const frameId = Number(data.frame_id || 0);
+          if (!frameId || frameId <= lastObstacleFrameId) return;
+          lastObstacleFrameId = frameId;
+          const centerScore = Number(data.center_forward_score ?? data.sector_scores?.center ?? (data.direction === 'center' ? data.score : 0));
+
+          if (centerScore >= obstacleAlertSettings.warn) {
+            nearFrameCount += 1;
+            clearFrameCount = 0;
+            if (nearFrameCount >= obstacleAlertSettings.confirmFrames) {
+              if (!obstacleAlarmActive) {
+                obstacleAlarmActive = true;
+                updateObstacleAlert('possible close object in the center. Please stop and check your surroundings.', true);
+                if (alertsEnabled) {
+                  lastAlertAt = Date.now();
+                  playSiteObstacleWarning();
+                }
+              } else if (alertsEnabled && Date.now() - lastAlertAt >= obstacleAlertSettings.repeatMs) {
+                lastAlertAt = Date.now();
+                updateObstacleAlert('possible close object in the center. Please stop and check your surroundings.', true);
+                playSiteObstacleWarning();
+              }
+            } else {
+              updateObstacleAlert(`possible center obstruction; confirming ${nearFrameCount}/${obstacleAlertSettings.confirmFrames} frames.`);
+            }
+          } else if (centerScore <= obstacleAlertSettings.clear) {
+            nearFrameCount = 0;
+            clearFrameCount += 1;
+            if (clearFrameCount >= obstacleAlertSettings.clearFrames) {
+              obstacleAlarmActive = false;
+              updateObstacleAlert('center path estimate is clear.');
+            }
+          } else {
+            nearFrameCount = 0;
+            clearFrameCount = 0;
+            if (obstacleAlarmActive) updateObstacleAlert('possible close object remains in the center; use caution.', true);
+          }
         } catch (_) {}
       }
 
@@ -583,7 +722,7 @@
       void refreshObstacle();
       void restoreSession();
       void listCameras();
-      window.setInterval(refreshHealth, 5000);
+      window.setInterval(refreshHealth, 1000);
       window.setInterval(refreshObstacle, 1000);
     })();
   </script>

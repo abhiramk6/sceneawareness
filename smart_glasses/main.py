@@ -45,7 +45,10 @@ def build_app() -> FastAPI:
     state = SharedState(session_history_size=settings.session_history_size)
 
     depth = DepthEstimator(model_id=settings.depth_model, invert=settings.depth_invert)
-    obstacle_analyzer = ObstacleAnalyzer()
+    obstacle_analyzer = ObstacleAnalyzer(
+        center_roi_top=settings.web_obstacle_roi_top,
+        center_roi_bottom=settings.web_obstacle_roi_bottom,
+    )
     detector = YoloDetector(model_name=settings.yolo_model)
     segmenter = FastSamSegmenter(model_name=settings.fastsam_model)
     reasoner = GeminiReasoner(api_key=settings.gemini_api_key, model_name=settings.gemini_model)
@@ -69,11 +72,12 @@ def build_app() -> FastAPI:
             started = time.perf_counter()
             frame_pack = state.get_latest_frame()
             if frame_pack is not None:
-                _, _, frame = frame_pack
+                frame_id, _, frame = frame_pack
                 try:
                     closeness = await asyncio.to_thread(depth.estimate_closeness, frame)
                     obstacle = obstacle_analyzer.analyze(closeness)
                     obstacle["timestamp"] = time.time()
+                    obstacle["frame_id"] = frame_id
                     state.update_depth(closeness_map=closeness, obstacle=obstacle)
                 except Exception:
                     # Keep loop alive on model/inference errors.
@@ -122,6 +126,12 @@ def build_app() -> FastAPI:
             fastsam_available=segmenter.available,
             gemini_available=reasoner.available,
             audio_device_connected=jetson_audio.device_connected(),
+            frame_id=frame_pack[0] if frame_available and frame_pack is not None else 0,
+            web_obstacle_warn_score=settings.web_obstacle_warn_score,
+            web_obstacle_clear_score=settings.web_obstacle_clear_score,
+            web_obstacle_confirm_frames=settings.web_obstacle_confirm_frames,
+            web_obstacle_clear_frames=settings.web_obstacle_clear_frames,
+            web_obstacle_alert_repeat_seconds=settings.web_obstacle_alert_repeat_seconds,
         )
 
     @app.get("/api/audio/next")

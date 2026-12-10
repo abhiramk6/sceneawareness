@@ -10,6 +10,7 @@ This repository contains the depth-aware, voice-interactive scene-understanding 
 - When **Speak answers through Jetson headphones** is checked, the laptop synthesizes the answer and queues a WAV; the Jetson service plays it through its USB audio output at full mixer volume.
 - The Jetson D455 runs a separate local depth monitor. It reads sensor-scaled Z16 frames and speaks “Obstacle ahead. Please stop.” plus a short double beep when the center-forward region remains within the configured distance; cloud questions and answers continue on the laptop. This prototype is not a certified mobility aid.
 - The Jetson camera and depth services are managed by `systemd`; both start at boot and can be started manually with `sudo systemctl start sceneawareness-camera sceneawareness-depth-monitor` on the Nano.
+- The site also monitors the center sector of its live relative-depth estimate. Select **Enable site obstacle alerts** once to allow a spoken warning and double buzzer through the browser computer's audio output. It confirms close estimates across fresh frames and clears after the depth estimate recovers. This browser cue uses monocular relative depth, not the Jetson D455's calibrated distance.
 - Session turns and the last selected POIs are available at `GET /api/state/session`.
 - Query metrics can be exported at `GET /api/metrics/export` after at least one query has been logged.
 
@@ -164,6 +165,7 @@ python3 /Users/abhiramkamini/Downloads/de/scripts/generate_depth_report.py \
 - `MAX_POIS` default `3`
 - `GEMINI_MODEL` default `gemini-2.5-flash`
 - `FRAME_STALE_SECONDS` default `8.0` (keeps a six-second Jetson capture current between frames)
+- `WEB_OBSTACLE_WARN_SCORE`, `WEB_OBSTACLE_CLEAR_SCORE`, `WEB_OBSTACLE_CONFIRM_FRAMES`, `WEB_OBSTACLE_CLEAR_FRAMES`, `WEB_OBSTACLE_ALERT_REPEAT_SECONDS`, and `WEB_OBSTACLE_ROI_TOP`/`WEB_OBSTACLE_ROI_BOTTOM` tune the browser's lower-center path alert from relative depth
 - `SERVER_HOST` default `0.0.0.0`; use `127.0.0.1` for laptop-only access
 - `SERVER_PORT` default `8000`
 - `JETSON_TTS_VOICE` default `Aman` (macOS `say` voice used for Jetson audio)
