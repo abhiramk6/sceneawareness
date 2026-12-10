@@ -144,8 +144,18 @@ class ObstacleAnalyzer:
         score = scores[direction]
         y1 = min(h - 1, int(h * self.center_roi_top))
         y2 = max(y1 + 1, min(h, int(h * self.center_roi_bottom)))
-        center_forward = closeness[y1:y2, one_third:2 * one_third]
-        center_forward_score = float(np.percentile(center_forward, 90)) if center_forward.size else scores["center"]
+        forward_roi = closeness[y1:y2]
+        forward_sectors = {
+            "left": forward_roi[:, :one_third],
+            "center": forward_roi[:, one_third:2 * one_third],
+            "right": forward_roi[:, 2 * one_third:],
+        }
+        forward_scores = {
+            name: float(np.percentile(sector, 90)) if sector.size else 0.0
+            for name, sector in forward_sectors.items()
+        }
+        center_forward_score = forward_scores["center"]
+        center_side_score = max(forward_scores["left"], forward_scores["right"])
         return {
             "direction": direction,
             "range": _bucket_range(score),
@@ -154,6 +164,9 @@ class ObstacleAnalyzer:
             "frame_shape": [h, w],
             "sector_scores": scores,
             "center_forward_score": center_forward_score,
+            "center_side_score": center_side_score,
+            "center_forward_margin": center_forward_score - center_side_score,
+            "forward_sector_scores": forward_scores,
         }
 
 

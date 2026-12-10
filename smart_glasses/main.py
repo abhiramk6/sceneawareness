@@ -129,6 +129,8 @@ def build_app() -> FastAPI:
             frame_id=frame_pack[0] if frame_available and frame_pack is not None else 0,
             web_obstacle_warn_score=settings.web_obstacle_warn_score,
             web_obstacle_clear_score=settings.web_obstacle_clear_score,
+            web_obstacle_min_center_margin=settings.web_obstacle_min_center_margin,
+            web_obstacle_clear_center_margin=settings.web_obstacle_clear_center_margin,
             web_obstacle_confirm_frames=settings.web_obstacle_confirm_frames,
             web_obstacle_clear_frames=settings.web_obstacle_clear_frames,
             web_obstacle_alert_repeat_seconds=settings.web_obstacle_alert_repeat_seconds,

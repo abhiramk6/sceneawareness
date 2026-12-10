@@ -165,7 +165,7 @@ python3 /Users/abhiramkamini/Downloads/de/scripts/generate_depth_report.py \
 - `MAX_POIS` default `3`
 - `GEMINI_MODEL` default `gemini-2.5-flash`
 - `FRAME_STALE_SECONDS` default `8.0` (keeps a six-second Jetson capture current between frames)
-- `WEB_OBSTACLE_WARN_SCORE`, `WEB_OBSTACLE_CLEAR_SCORE`, `WEB_OBSTACLE_CONFIRM_FRAMES`, `WEB_OBSTACLE_CLEAR_FRAMES`, `WEB_OBSTACLE_ALERT_REPEAT_SECONDS`, and `WEB_OBSTACLE_ROI_TOP`/`WEB_OBSTACLE_ROI_BOTTOM` tune the browser's lower-center path alert from relative depth
+- `WEB_OBSTACLE_WARN_SCORE`, `WEB_OBSTACLE_CLEAR_SCORE`, `WEB_OBSTACLE_MIN_CENTER_MARGIN`, `WEB_OBSTACLE_CLEAR_CENTER_MARGIN`, `WEB_OBSTACLE_CONFIRM_FRAMES`, `WEB_OBSTACLE_CLEAR_FRAMES`, `WEB_OBSTACLE_ALERT_REPEAT_SECONDS`, and `WEB_OBSTACLE_ROI_TOP`/`WEB_OBSTACLE_ROI_BOTTOM` tune the browser's lower-center alert. It requires the center to look distinctly closer than both adjacent regions over multiple fresh frames.
 - `SERVER_HOST` default `0.0.0.0`; use `127.0.0.1` for laptop-only access
 - `SERVER_PORT` default `8000`
 - `JETSON_TTS_VOICE` default `Aman` (macOS `say` voice used for Jetson audio)

@@ -257,7 +257,8 @@
       let lastAlertAt = 0;
       let obstacleAlarmActive = false;
       let obstacleAlertSettings = {
-        warn: 0.67, clear: 0.50, confirmFrames: 2, clearFrames: 2, repeatMs: 6000,
+        warn: 0.78, clear: 0.58, minMargin: 0.15, clearMargin: 0.08,
+        confirmFrames: 3, clearFrames: 3, repeatMs: 15000,
       };
 
       function updateObstacleAlert(message, active = false) {
@@ -553,11 +554,13 @@
           const data = await response.json();
           latestHealth = data;
           obstacleAlertSettings = {
-            warn: Number(data.web_obstacle_warn_score ?? 0.67),
-            clear: Number(data.web_obstacle_clear_score ?? 0.50),
-            confirmFrames: Math.max(1, Number(data.web_obstacle_confirm_frames ?? 2)),
-            clearFrames: Math.max(1, Number(data.web_obstacle_clear_frames ?? 2)),
-            repeatMs: Math.max(1000, Number(data.web_obstacle_alert_repeat_seconds ?? 6) * 1000),
+            warn: Number(data.web_obstacle_warn_score ?? 0.78),
+            clear: Number(data.web_obstacle_clear_score ?? 0.58),
+            minMargin: Number(data.web_obstacle_min_center_margin ?? 0.15),
+            clearMargin: Number(data.web_obstacle_clear_center_margin ?? 0.08),
+            confirmFrames: Math.max(1, Number(data.web_obstacle_confirm_frames ?? 3)),
+            clearFrames: Math.max(1, Number(data.web_obstacle_clear_frames ?? 3)),
+            repeatMs: Math.max(1000, Number(data.web_obstacle_alert_repeat_seconds ?? 15) * 1000),
           };
           remoteFrameAvailable = Boolean(data.frame_available);
           if (!sourceActive()) {
@@ -601,8 +604,11 @@
           if (!frameId || frameId <= lastObstacleFrameId) return;
           lastObstacleFrameId = frameId;
           const centerScore = Number(data.center_forward_score ?? data.sector_scores?.center ?? (data.direction === 'center' ? data.score : 0));
+          const centerMargin = Number(data.center_forward_margin ?? 0);
+          const likelyClose = centerScore >= obstacleAlertSettings.warn && centerMargin >= obstacleAlertSettings.minMargin;
+          const likelyClear = centerScore <= obstacleAlertSettings.clear || centerMargin <= obstacleAlertSettings.clearMargin;
 
-          if (centerScore >= obstacleAlertSettings.warn) {
+          if (likelyClose) {
             nearFrameCount += 1;
             clearFrameCount = 0;
             if (nearFrameCount >= obstacleAlertSettings.confirmFrames) {
@@ -619,14 +625,14 @@
                 playSiteObstacleWarning();
               }
             } else {
-              updateObstacleAlert(`possible center obstruction; confirming ${nearFrameCount}/${obstacleAlertSettings.confirmFrames} frames.`);
+              updateObstacleAlert(`center is closer than adjacent areas; confirming ${nearFrameCount}/${obstacleAlertSettings.confirmFrames} frames.`);
             }
-          } else if (centerScore <= obstacleAlertSettings.clear) {
+          } else if (likelyClear) {
             nearFrameCount = 0;
             clearFrameCount += 1;
             if (clearFrameCount >= obstacleAlertSettings.clearFrames) {
               obstacleAlarmActive = false;
-              updateObstacleAlert('center path estimate is clear.');
+              updateObstacleAlert('no persistent close object detected in the center path.');
             }
           } else {
             nearFrameCount = 0;
