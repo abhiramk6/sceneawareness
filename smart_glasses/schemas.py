@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 class QueryRequest(BaseModel):
     query: str = Field(min_length=1, max_length=400)
+    speak: bool = True
 
 
 class ObstacleState(BaseModel):
@@ -42,6 +43,8 @@ class QueryResponse(BaseModel):
     mask_previews: list[str]
     latency_ms: dict[str, float]
     session_context: dict[str, Any]
+    audio_queued: bool = False
+    audio_device_connected: bool = False
 
 
 class FrameIngestResponse(BaseModel):
@@ -56,3 +59,4 @@ class HealthResponse(BaseModel):
     yolo_available: bool
     fastsam_available: bool
     gemini_available: bool
+    audio_device_connected: bool = False

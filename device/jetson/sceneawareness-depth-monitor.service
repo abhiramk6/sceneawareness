@@ -1,0 +1,16 @@
+[Unit]
+Description=Scene Awareness on-device RealSense depth warning
+After=multi-user.target
+
+[Service]
+Type=simple
+User=__JETSON_USER__
+SupplementaryGroups=video audio
+WorkingDirectory=__JETSON_REMOTE_DIR__
+EnvironmentFile=-/etc/default/sceneawareness-depth-monitor
+ExecStart=__JETSON_PYTHON__ __JETSON_REMOTE_DIR__/depth_obstacle_monitor.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

@@ -34,6 +34,8 @@
     .video-wrap { background: #111; aspect-ratio: 4 / 3; display: grid; place-items: center; overflow: hidden; }
     #cameraVideo { display: none; width: 100%; height: 100%; object-fit: contain; }
     #cameraVideo.active { display: block; }
+    #remoteFrame { display: none; width: 100%; height: 100%; object-fit: contain; }
+    #remoteFrame.active { display: block; }
     #cameraPlaceholder { color: #eee; text-align: center; padding: 20px; line-height: 1.5; }
     .controls { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center; }
     button { border: 1px solid #777; background: #fff; color: #171717; padding: 8px 14px; cursor: pointer; }
@@ -87,7 +89,7 @@
   <main class="page">
     <header>
       <h1>Scene Understanding System</h1>
-      <div class="subtitle">Laptop camera · voice or typed questions · depth-aware responses</div>
+      <div class="subtitle">Laptop or Jetson camera · voice or typed questions · depth-aware responses</div>
     </header>
 
     <div class="layout">
@@ -96,6 +98,7 @@
           <h2 id="cameraHeading">Camera</h2>
           <div class="video-wrap">
             <video id="cameraVideo" autoplay playsinline muted></video>
+            <img id="remoteFrame" alt="Latest frame from the Jetson camera" />
             <div id="cameraPlaceholder">Camera is off.<br />Select Start camera to show and stream frames.</div>
           </div>
           <div class="controls">
@@ -147,7 +150,7 @@
             <textarea id="queryInput" maxlength="400" placeholder="For example: What is the object near the center?" aria-label="Question about the camera view"></textarea>
             <div class="form-row">
               <span id="queryStatus" role="status" aria-live="polite">Start the camera to ask a question.</span>
-              <label class="muted"><input id="speakToggle" type="checkbox" checked /> Speak answers</label>
+              <label class="muted"><input id="speakToggle" type="checkbox" checked /> Speak answers through Jetson headphones</label>
               <button id="micBtn" type="button" disabled aria-label="Ask by voice">Speak</button>
               <button id="submitBtn" type="submit" disabled>Ask</button>
             </div>
@@ -168,6 +171,7 @@
   <script>
     (() => {
       const video = document.getElementById('cameraVideo');
+      const remoteFrame = document.getElementById('remoteFrame');
       const placeholder = document.getElementById('cameraPlaceholder');
       const canvas = document.getElementById('frameCanvas');
       const cameraSelect = document.getElementById('cameraSelect');
@@ -193,16 +197,9 @@
       const speakToggle = document.getElementById('speakToggle');
       let recognition = null;
 
-      function speak(text) {
-        if (!speakToggle.checked || !window.speechSynthesis || !text) return;
-        window.speechSynthesis.cancel();
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-      }
-
       function listen() {
         const SpeechRecognitionApi = window.SpeechRecognition || window.webkitSpeechRecognition;
         if (!SpeechRecognitionApi) { queryStatus.textContent = 'Voice input is not supported in this browser. Use Chrome.'; return; }
-        window.speechSynthesis?.cancel();
         recognition = new SpeechRecognitionApi();
         recognition.lang = 'en-US';
         recognition.interimResults = false;
@@ -214,7 +211,7 @@
           queryForm.requestSubmit();
         };
         recognition.onerror = event => { queryStatus.textContent = event.error === 'not-allowed' ? 'Microphone access was denied. Allow it for this site in Chrome (address bar), or type your question.' : `Voice input error: ${event.error}`; };
-        recognition.onend = () => { micButton.textContent = 'Speak'; micButton.disabled = !sourceActive(); };
+        recognition.onend = () => { micButton.textContent = 'Speak'; micButton.disabled = !canAsk(); };
         let heardAudio = false;
         recognition.onaudiostart = () => { heardAudio = true; };
         const stalled = window.setTimeout(() => {
@@ -223,7 +220,7 @@
             queryStatus.textContent = 'Microphone is not available. Allow microphone access for this site in Chrome (address bar), or type your question.';
           }
         }, 8000);
-        recognition.onend = () => { window.clearTimeout(stalled); micButton.textContent = 'Speak'; micButton.disabled = !sourceActive(); };
+        recognition.onend = () => { window.clearTimeout(stalled); micButton.textContent = 'Speak'; micButton.disabled = !canAsk(); };
         recognition.start();
       }
       micButton.addEventListener('click', listen);
@@ -231,6 +228,8 @@
       let stream = null;
       let fileSource = null; // { kind: 'image' | 'video', image?: HTMLImageElement, url: string }
       const sourceActive = () => Boolean(stream || fileSource);
+      let remoteFrameAvailable = false;
+      const canAsk = () => sourceActive() || remoteFrameAvailable;
       let uploadTimer = null;
       let uploadInProgress = false;
       let lastFrameSentAt = 0;
@@ -331,6 +330,7 @@
           video.srcObject = stream;
           await video.play();
           video.classList.add('active');
+          remoteFrame.classList.remove('active');
           placeholder.hidden = true;
           startButton.disabled = true;
           stopButton.disabled = false;
@@ -378,10 +378,11 @@
         }
         video.srcObject = null;
         video.classList.remove('active');
-        placeholder.hidden = false;
+        remoteFrame.classList.toggle('active', remoteFrameAvailable);
+        placeholder.hidden = remoteFrameAvailable;
         startButton.disabled = false;
         stopButton.disabled = true;
-        submitButton.disabled = true; micButton.disabled = true;
+        submitButton.disabled = !remoteFrameAvailable; micButton.disabled = !remoteFrameAvailable;
         cameraSelect.disabled = cameraDevices.length < 2;
         if (updateStatus) {
           cameraStatus.textContent = 'Camera stopped. The server keeps the last frame until it becomes stale.';
@@ -463,8 +464,22 @@
           const response = await fetch('/api/health', { cache: 'no-store' });
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           const data = await response.json();
+          remoteFrameAvailable = Boolean(data.frame_available);
+          if (!sourceActive()) {
+            remoteFrame.classList.toggle('active', remoteFrameAvailable);
+            placeholder.hidden = remoteFrameAvailable;
+            if (remoteFrameAvailable) {
+              remoteFrame.src = `/api/frame/latest.jpg?t=${Date.now()}`;
+              cameraStatus.textContent = 'Jetson camera connected · latest frame shown';
+            } else {
+              cameraStatus.textContent = 'Waiting for a laptop or Jetson camera frame.';
+            }
+            submitButton.disabled = !remoteFrameAvailable;
+            micButton.disabled = !remoteFrameAvailable;
+            if (remoteFrameAvailable) queryStatus.textContent = 'Ask a question about the latest Jetson camera frame.';
+          }
           serverStatus.textContent = `Server: ${data.status}${data.frame_available ? ' · recent frame' : ' · waiting for fresh frame'}`;
-          modelStatus.textContent = `Depth loop: ${data.depth_loop_active ? 'active' : 'starting'} · YOLO: ${data.yolo_available ? 'ready' : 'unavailable'} · FastSAM: ${data.fastsam_available ? 'ready' : 'unavailable'} · Gemini: ${data.gemini_available ? 'ready' : 'needs API key'}`;
+          modelStatus.textContent = `Depth loop: ${data.depth_loop_active ? 'active' : 'starting'} · YOLO: ${data.yolo_available ? 'ready' : 'unavailable'} · FastSAM: ${data.fastsam_available ? 'ready' : 'unavailable'} · Gemini: ${data.gemini_available ? 'ready' : 'needs API key'} · Jetson audio: ${data.audio_device_connected ? 'connected' : 'offline'}`;
         } catch (error) {
           serverStatus.textContent = `Server: unavailable (${error?.message || error})`;
           modelStatus.textContent = 'Models: status unavailable';
@@ -497,13 +512,15 @@
       }
 
       async function askQuestion(query) {
-        if (!sourceActive()) throw new Error('Start the camera or choose an image/video file before sending a question.');
-        const sent = await sendFrame();
-        if (!sent) throw new Error('The latest camera frame could not be sent. Check the camera and server status.');
+        if (!canAsk()) throw new Error('Start the camera, choose an image/video file, or start the Jetson camera sender.');
+        if (sourceActive()) {
+          const sent = await sendFrame();
+          if (!sent) throw new Error('The latest camera frame could not be sent. Check the camera and server status.');
+        }
         const response = await fetch('/api/query', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ query }),
+          body: JSON.stringify({ query, speak: speakToggle.checked }),
         });
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.detail || `Query failed (${response.status}).`);
@@ -513,7 +530,7 @@
       queryForm.addEventListener('submit', async event => {
         event.preventDefault();
         const query = queryInput.value.trim();
-        if (!query || !sourceActive()) return;
+        if (!query || !canAsk()) return;
 
         addMessage('user', query);
         queryInput.value = '';
@@ -525,15 +542,18 @@
           const latency = Number(payload.latency_ms?.t_total_ms || 0);
           const outcome = payload.conservative_fallback ? 'conservative fallback' : (payload.verified ? 'verified' : 'not verified');
           addMessage('assistant', payload.answer || 'No answer was returned.', `${outcome} · ${latency.toFixed(0)} ms · frame ${payload.session_context?.frame_id ?? lastFrameId}`);
-          queryStatus.textContent = 'Answer received.';
-          speak(payload.answer);
+          queryStatus.textContent = !speakToggle.checked
+            ? 'Answer received.'
+            : payload.audio_queued
+              ? (payload.audio_device_connected ? 'Answer received · queued for Jetson headphones.' : 'Answer received · waiting for the Jetson audio service.')
+              : 'Answer received · audio could not be prepared on the server.';
           renderPois(payload.pois || []);
           renderMasks(payload.mask_previews || []);
         } catch (error) {
           addMessage('assistant', `I could not answer this question. ${error?.message || error}`);
           queryStatus.textContent = 'Question failed. Check the camera and server status.';
         } finally {
-          submitButton.disabled = !sourceActive(); micButton.disabled = !sourceActive();
+          submitButton.disabled = !canAsk(); micButton.disabled = !canAsk();
           submitButton.textContent = 'Ask';
           queryInput.focus();
         }

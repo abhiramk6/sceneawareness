@@ -1,12 +1,12 @@
 # Research project knowledge base
 
-Last updated: 2026-12-01
+Last updated: 2026-12-10
 
 ## Project
 
 **Depth-Aware Voice-Interactive Scene Understanding on Wearable Devices** is an M.Tech project by Abhiram Kamini (160124763012), Department of Information Technology, Chaitanya Bharathi Institute of Technology, Hyderabad. The intended system takes a camera frame and a spoken or typed query, finds relevant objects and regions, attaches relative-depth cues, produces a VLM response, checks the response against available perception evidence, and returns text and speech.
 
-The completed project delivers a laptop-camera web application with query-linked POI evidence, a VLM response path, answer checks, browser speech input and output, and per-query metric logging. Raspberry Pi deployment and local VLM hosting are future extensions.
+The completed project delivers a laptop-camera web application with query-linked POI evidence, a VLM response path, answer checks, browser speech input, and per-query metric logging. A Jetson Nano integration now sends camera frames to the laptop server and receives synthesized answers for headphone playback. Local VLM hosting remains a future extension.
 
 ## Research question and objectives
 
@@ -18,7 +18,7 @@ Research question: does passing query-selected object, region, and depth evidenc
 
 ## Architecture and POI handoff
 
-Browser camera or file input → FastAPI frame ingest → object detection, segmentation, and background monocular depth → query-driven POI selection → cloud VLM → evidence check and conservative fallback → text response and browser speech.
+Browser or Jetson camera input → FastAPI frame ingest → object detection, segmentation, and background monocular depth → query-driven POI selection → cloud VLM → evidence check and conservative fallback → text response → laptop speech synthesis → Jetson audio queue → USB headphone playback.
 
 POI record fields: frame ID/time; object label and confidence; bounding box or mask; left/centre/right position; relative-depth summary; query match. Relative monocular depth is not calibrated distance in metres.
 
@@ -31,7 +31,7 @@ POI record fields: frame ID/time; object label and confidence; bounding box or m
 | Segmentation | FastSAM-s | Pretrained POI masks; no local mask-quality benchmark or fine-tuning |
 | VLM | Gemini API; endpoint selected by configuration | Integrated cloud VLM; sample response and timing recorded |
 | Verification | Detection/evidence checks and conservative fallback | Integrated response path; rates are outside the recorded evaluation |
-| Voice | Browser speech input/output | Integrated browser speech path; loopback example transcripts were incorrect in 2/2 trials |
+| Voice | Browser speech input; server-side macOS `say` synthesis; Jetson ALSA USB playback | Headphone sample was audible over `UC02` at 100% mixer volume; answer-audio delivery is integrated through a server queue and the Jetson system service |
 
 Implementation source map: `smart_glasses/main.py`, `smart_glasses/perception.py`, `smart_glasses/query_pipeline.py`, `smart_glasses/state.py`, `smart_glasses/metrics.py`, and `smart_glasses/static/index.html`.
 
@@ -60,7 +60,7 @@ The training-time validation curve in `runs/ego_yolov8n/results.csv` uses the ru
 - **Depth:** the application outputs relative depth. Local AbsRel, RMSE, δ1, and per-POI depth-order accuracy are not measured. The Depth Anything V2 paper reports its own benchmark results (for example, ViT-S zero-shot KITTI AbsRel 0.078, δ1 0.936, and DA-2K relative-depth accuracy 95.3%); these are literature context, not project results.
 - **Segmentation:** no human mask set, mIoU, or mask AP result exists locally. Project notes record a 5–20 s segmentation-stage range in laptop CPU runs; this is not a benchmark. FastSAM paper latency and proposal metrics use a different model setup, dataset, and GPU.
 - **VLM/system:** one saved UI capture displayed 19.448 s total query time. No labeled question set or matched comparison with the selected paper is part of the saved results. The base paper is Arystanbekov, Varol, and Yazici, “Edge-Based Vision-Language Assistive System for the Visually Impaired: A Quantized VLM Approach,” IEEE TNSRE (2026), DOI 10.1109/TNSRE.2026.3696447. Its values are paper-reported and must not be mixed with project results.
-- **System integration:** saved checks connected the browser camera/file flow, FastAPI ingest, perception pipeline, cloud VLM, evidence check, and browser speech.
+- **System integration:** saved checks connected the browser camera/file flow, FastAPI ingest, perception pipeline, cloud VLM, evidence check, and browser speech. The Jetson Nano uploads 640×480 frames every six seconds and runs enabled `sceneawareness-camera` and `sceneawareness-depth-monitor` services. USB headphone output was confirmed audible; query-answer playback is integrated through the server audio queue. The D455 local warning uses calibrated depth; it remains a prototype cue, not a validated mobility safety system.
 
 ## Further research evaluation
 

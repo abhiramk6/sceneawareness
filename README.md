@@ -5,12 +5,15 @@ This repository contains the depth-aware, voice-interactive scene-understanding 
 ## Current software path
 
 - FastAPI serves the page at `/` and accepts frames at `POST /api/frame`.
-- The browser page requests camera permission after **Start camera** is selected, shows the live preview, and uploads reduced-size JPEG frames to the local server.
+- The browser page requests camera permission after **Start camera** is selected, shows the live preview, and uploads reduced-size JPEG frames to the server. The Jetson service sends one 640×480 camera frame every six seconds and polls the speech queue once per second.
 - `POST /api/query` runs the existing detector, segmentation/region, POI, depth, VLM, and verification path.
+- When **Speak answers through Jetson headphones** is checked, the laptop synthesizes the answer and queues a WAV; the Jetson service plays it through its USB audio output at full mixer volume.
+- The Jetson D455 runs a separate local depth monitor. It reads sensor-scaled Z16 frames and speaks “Obstacle ahead. Please stop.” plus a short double beep when the center-forward region remains within the configured distance; cloud questions and answers continue on the laptop. This prototype is not a certified mobility aid.
+- The Jetson camera and depth services are managed by `systemd`; both start at boot and can be started manually with `sudo systemctl start sceneawareness-camera sceneawareness-depth-monitor` on the Nano.
 - Session turns and the last selected POIs are available at `GET /api/state/session`.
 - Query metrics can be exported at `GET /api/metrics/export` after at least one query has been logged.
 
-Current monocular depth values are relative estimates, not calibrated metres. The depth model can use CPU and may be slow. The saved evaluation covers YOLOv8n fine-tuning on a small egocentric subset with teacher pseudo-labels. Gemini responses require an API key; the pipeline has a conservative fallback when the VLM is unavailable. Relative depth is not calibrated distance.
+The laptop's monocular depth values are relative estimates, not calibrated metres. The Jetson collision cue uses the D455's calibrated depth scale, but its center-region thresholds are a prototype and have not been validated as a mobility safety system. The depth model can use CPU and may be slow. Gemini responses require an API key; the pipeline has a conservative fallback when the VLM is unavailable.
 
 ## Run locally
 
@@ -28,16 +31,17 @@ Set `GEMINI_API_KEY` in your shell if using Gemini, then start the server:
 
 ```bash
 export GEMINI_API_KEY="your-key"
-python -m uvicorn smart_glasses.main:app --host 127.0.0.1 --port 8000
+./run.sh
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000), click **Start camera**, and allow camera access in the browser and macOS Privacy & Security settings. Chrome and Safari camera capture are currently unverified on this machine; the UI displays the capture error if no device is exposed. The health panel reports whether a fresh frame is available. The separate OpenCV webcam uploader is no longer required for the browser flow. Keep the server bound to localhost for laptop use.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000) in Chrome. Start the Nano service with `sudo systemctl start sceneawareness-camera` on the device. The server binds to `0.0.0.0` so the Jetson on the same trusted LAN can upload frames and retrieve answer audio; set `SERVER_HOST=127.0.0.1` to restrict it to this computer. For device details, see [`device/jetson/README.md`](device/jetson/README.md).
 
 First model startup may download model weights. Dependencies include PyTorch, Transformers, OpenCV, Ultralytics, and Google GenAI; installation size and runtime depend on the machine.
 
 ## Main files
 
 - `smart_glasses/main.py` — FastAPI routes and background depth loop.
+- `smart_glasses/audio.py` — laptop speech synthesis and durable Jetson audio outbox.
 - `smart_glasses/perception.py` — depth, obstacle, YOLO, and FastSAM helpers.
 - `smart_glasses/query_pipeline.py` — query orchestration, POI packaging, VLM reasoning, and verification.
 - `smart_glasses/state.py` — shared frame, depth, POI, and session state.
@@ -90,6 +94,7 @@ curl -X POST http://127.0.0.1:8000/api/query \
 Returns:
 
 - 2-line grounded answer
+- audio queue status for the Jetson headphones
 - detections list
 - selected POIs
 - mask previews (base64)
@@ -101,6 +106,8 @@ Returns:
 ```bash
 curl -o query_metrics.csv http://127.0.0.1:8000/api/metrics/export
 ```
+
+The Jetson service consumes `/api/audio/next` and confirms playback at `/api/audio/ack`.
 
 ### Baseline vs depth-infused report flow
 
@@ -156,7 +163,10 @@ python3 /Users/abhiramkamini/Downloads/de/scripts/generate_depth_report.py \
 - `PIPELINE_VARIANT` default `depth_infused` (`rgb_baseline` for baseline ablation)
 - `MAX_POIS` default `3`
 - `GEMINI_MODEL` default `gemini-2.5-flash`
-- `FRAME_STALE_SECONDS` default `4.0`
+- `FRAME_STALE_SECONDS` default `8.0` (keeps a six-second Jetson capture current between frames)
+- `SERVER_HOST` default `0.0.0.0`; use `127.0.0.1` for laptop-only access
+- `SERVER_PORT` default `8000`
+- `JETSON_TTS_VOICE` default `Aman` (macOS `say` voice used for Jetson audio)
 - `CLAUDE_FALLBACK` default `1`: if Gemini is unavailable or out of quota, the Claude Code CLI (your own login, no API key) answers instead; set `0` to disable. `CLAUDE_BIN`, `CLAUDE_TIMEOUT` (default 90 s) tune it.
 
 ## Notes for milestone demo
@@ -169,4 +179,6 @@ python3 /Users/abhiramkamini/Downloads/de/scripts/generate_depth_report.py \
 
 ## Quick start
 
-Copy `.env.example` to `.env` and set `GEMINI_API_KEY`, then run `./run.sh` and open http://127.0.0.1:8000/ in Chrome. Use Start camera, or the file picker to feed an image/video. Voice: **Speak** asks by microphone (Chrome speech recognition) and **Speak answers** reads replies aloud (browser speech synthesis).
+Copy `.env.example` to `.env` and set `GEMINI_API_KEY`, then run `./run.sh` and open http://127.0.0.1:8000/ in Chrome. The Jetson service provides the camera feed and headphone playback. Voice: **Speak** asks by microphone (Chrome speech recognition); checked **Speak answers through Jetson headphones** sends answer audio to the Nano.
+
+For a single Mac-side launcher that starts the app, installs/starts the Jetson camera, audio, and depth services over SSH, and opens Chrome, copy `.env.example` to `.env`, configure `JETSON_HOST_PRIMARY` (and optional `JETSON_HOST_FALLBACK`), then run [`start_sceneawareness_demo.sh`](start_sceneawareness_demo.sh). It prompts for SSH/sudo credentials without saving them and discovers the Mac's address on the route to the Nano. The Jetson services start automatically at boot; when the network or laptop address changes, run the launcher again to update the server address.

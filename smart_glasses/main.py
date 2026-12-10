@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 import time
 from contextlib import asynccontextmanager
 from typing import Any
@@ -14,6 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from .config import Settings, get_settings
+from .audio import JetsonAudioQueue
 from .metrics import QueryMetricsLogger
 from .perception import DepthEstimator, FastSamSegmenter, ObstacleAnalyzer, YoloDetector
 from .query_pipeline import GeminiReasoner, QueryService
@@ -47,6 +49,7 @@ def build_app() -> FastAPI:
     detector = YoloDetector(model_name=settings.yolo_model)
     segmenter = FastSamSegmenter(model_name=settings.fastsam_model)
     reasoner = GeminiReasoner(api_key=settings.gemini_api_key, model_name=settings.gemini_model)
+    jetson_audio = JetsonAudioQueue(settings.logs_dir / "jetson_audio_outbox")
     metrics = QueryMetricsLogger(csv_path=settings.logs_dir / "query_metrics.csv")
     query_service = QueryService(
         settings=settings,
@@ -118,7 +121,28 @@ def build_app() -> FastAPI:
             yolo_available=detector.available,
             fastsam_available=segmenter.available,
             gemini_available=reasoner.available,
+            audio_device_connected=jetson_audio.device_connected(),
         )
+
+    @app.get("/api/audio/next")
+    async def next_audio() -> Response:
+        message = jetson_audio.next_message()
+        if message is None:
+            return Response(status_code=204, headers={"Cache-Control": "no-store"})
+        return Response(
+            content=message.wav_bytes,
+            media_type="audio/wav",
+            headers={"X-Audio-ID": message.audio_id, "Cache-Control": "no-store"},
+        )
+
+    @app.post("/api/audio/ack")
+    async def acknowledge_audio(request: Request) -> JSONResponse:
+        body = await request.json()
+        audio_id = str(body.get("audio_id", ""))
+        played = bool(body.get("played", False))
+        if not jetson_audio.acknowledge(audio_id, played):
+            raise HTTPException(status_code=404, detail="Audio message is no longer queued")
+        return JSONResponse({"status": "played" if played else "retrying"})
 
     @app.post("/api/frame", response_model=FrameIngestResponse)
     async def ingest_frame(request: Request) -> FrameIngestResponse:
@@ -183,7 +207,17 @@ def build_app() -> FastAPI:
     async def query(req: QueryRequest) -> QueryResponse:
         try:
             result = await asyncio.to_thread(query_service.run_query, req.query)
-            return QueryResponse(**result)
+            audio_queued = False
+            if req.speak:
+                try:
+                    audio_queued = await asyncio.to_thread(jetson_audio.enqueue, result.get("answer", ""))
+                except Exception:  # noqa: BLE001
+                    logging.getLogger(__name__).exception("Could not synthesize Jetson answer audio")
+            return QueryResponse(
+                **result,
+                audio_queued=audio_queued,
+                audio_device_connected=jetson_audio.device_connected(),
+            )
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except Exception as exc:  # noqa: BLE001
