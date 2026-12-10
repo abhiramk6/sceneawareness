@@ -1,0 +1,17 @@
+[Unit]
+Description=Scene Awareness Jetson camera frame sender
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__JETSON_USER__
+SupplementaryGroups=video audio
+WorkingDirectory=__JETSON_REMOTE_DIR__
+EnvironmentFile=-/etc/default/sceneawareness-camera
+ExecStart=__JETSON_PYTHON__ __JETSON_REMOTE_DIR__/jetson_camera_sender.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

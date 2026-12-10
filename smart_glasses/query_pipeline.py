@@ -620,10 +620,17 @@ class QueryService:
             if answer_text:
                 hallucinated = self._find_hallucinations(answer_text, allowed_labels) if allowed_labels else []
 
-            if (not strict.from_model) or hallucinated:
+            if not strict.from_model:
                 verified = False
                 conservative_fallback = True
                 answer_text = self._conservative_answer(selected_pois, obstacle_state=obstacle_state)
+            elif hallucinated:
+                # Keep the model's useful scene answer, but make the grounding
+                # warning visible. Region/detector labels are incomplete, so
+                # rejecting the entire response here made every query collapse
+                # into the same canned fallback even when Gemini answered.
+                verified = False
+                conservative_fallback = False
 
         t_gemini_ms = (time.perf_counter() - t_gem_start) * 1000.0
         t_total_ms = (time.perf_counter() - t_start) * 1000.0

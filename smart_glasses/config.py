@@ -23,10 +23,10 @@ class Settings:
     fastsam_model: str = os.getenv("FASTSAM_MODEL", "FastSAM-s.pt")
     pipeline_variant: str = os.getenv("PIPELINE_VARIANT", "depth_infused")
     max_pois: int = int(os.getenv("MAX_POIS", "3"))
-    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+    gemini_model: str = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
     gemini_api_key: str | None = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
     session_history_size: int = int(os.getenv("SESSION_HISTORY_SIZE", "10"))
-    frame_stale_seconds: float = float(os.getenv("FRAME_STALE_SECONDS", "4.0"))
+    frame_stale_seconds: float = float(os.getenv("FRAME_STALE_SECONDS", "8.0"))
 
     project_root: Path = Path(__file__).resolve().parent
     logs_dir: Path = project_root / "logs"
